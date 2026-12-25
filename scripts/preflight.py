@@ -39,21 +39,29 @@ for name in sorted(tracked):
         check(not re.search(rb"(?i)\b(?:SESSDATA|bili_jct|DedeUserID)=[A-Za-z0-9_%.-]{8,}", data),
               "Review account value: " + name)
 
-assets = set(json.loads(cmd("go", "list", "-buildvcs=false", "-json", "."))["EmbedFiles"])
-check(assets == {p for p in tracked if p.startswith(("web/", "extension/"))},
+check(not any("/" not in p and p.endswith((".go", ".syso")) for p in tracked),
+      "Keep Go source and platform resources in their package directories")
+check({"cmd/yaolink/main.go", "cmd/yaolink/rsrc_windows_amd64.syso",
+       "internal/desktop/app.go", "ui/embed.go", "scripts/build.cmd"} <= tracked,
+      "Desktop entry point or package missing")
+assets = {"ui/" + name for name in json.loads(
+    cmd("go", "list", "-buildvcs=false", "-json", "./ui"))["EmbedFiles"]}
+check(assets == {p for p in tracked if p.startswith(("ui/web/", "ui/extension/"))},
       "Tracked and embedded resources do not match")
-version = json.loads(read("extension/manifest.json"))["version"]
-check(read("LICENSE") == read("extension/LICENSE"), "Extension license differs")
-check(read("web/licenses.txt").startswith(read("LICENSE")), "Desktop license differs")
-for name in ["main.go", "extension/worker.js", "web/phone.html", "web/admin.html",
-             "android/AndroidManifest.xml", "winres/winres.json", "README.md"]:
+version = json.loads(read("ui/extension/manifest.json"))["version"]
+check(read("LICENSE") == read("ui/extension/LICENSE"), "Extension license differs")
+check(read("ui/web/licenses.txt").startswith(read("LICENSE")), "Desktop license differs")
+for name in ["internal/desktop/bridge.go", "ui/extension/worker.js", "ui/web/phone.html", "ui/web/admin.html",
+             "android/AndroidManifest.xml", "cmd/yaolink/winres/winres.json", "README.md"]:
     check(version in read(name), "Check version in " + name)
-check((version + ".0").encode("utf-16-le") in (root / "rsrc_windows_amd64.syso").read_bytes(),
+check((version + ".0").encode("utf-16-le") in (root / "cmd/yaolink/rsrc_windows_amd64.syso").read_bytes(),
       "Check version in Windows resource object")
 check(len(set(p.casefold() for p in tracked)) == len(tracked), "Case-insensitive path collision")
 for name in [x for x in tracked if x.endswith(".md") and not x.startswith("vendor/")]:
     for href in re.findall(r"\]\(([^)]+)\)", read(name)):
         if not href.startswith(("#", "https://", "http://", "mailto:")):
             target = ((root/name).parent / href.split("#")[0]).resolve().relative_to(root)
-            check(target.as_posix() in tracked, f"Missing local target in {name}: {target}")
+            check(target.as_posix() in tracked or any(
+                entry.startswith(target.as_posix() + "/") for entry in tracked),
+                f"Missing local target in {name}: {target}")
 print(f"YaoLink {version}: {len(tracked)} tracked files, {len(assets)} assets. Preflight passed.")

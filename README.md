@@ -4,7 +4,7 @@
 
 在同一个局域网里，用手机挑选 B 站视频、控制电脑播放、互传文件和分享剪贴板。电脑运行 Windows 独立程序，手机可使用 Android App 或浏览器，两者也可以同时连接。
 
-[使用手册](docs/USAGE.md) · [版本更新](CHANGELOG.md) · [构建与测试](docs/BUILD.md) · [测试报告](docs/TEST-3.1.0.md) · [安全说明](SECURITY.md) · [兼容性](docs/COMPATIBILITY.md)
+[使用手册](docs/USAGE.md) · [版本更新](CHANGELOG.md) · [源码导航](#源码导航) · [构建与测试](docs/BUILD.md) · [测试报告](docs/TEST-3.1.0.md) · [安全说明](SECURITY.md) · [兼容性](docs/COMPATIBILITY.md)
 
 ## 下载 3.1.0
 
@@ -120,15 +120,21 @@
 4. 倒计时期间如电脑无法显示撤销窗口、出现传输、权限被撤销、网络服务重启、连续 7 秒未收到手机心跳或到期前 3 秒内没有心跳，电脑会取消该任务。短时断线不保证取消，请主动操作并确认结果。
 5. Windows 可能因未保存文档、权限或系统策略而阻止关机。应用不强制结束程序。手机提示离线不能证明电脑已关机。首次使用建议在电脑旁选择 30 秒并测试取消。
 
-## 工程入口
+## 源码导航
 
-- [功能与限制](docs/USAGE.md)
-- [构建、测试及发布](docs/BUILD.md)
-- [架构与配对协议](docs/ARCHITECTURE.md)
-- [兼容性、网络变化与验收](docs/COMPATIBILITY.md)
-- [安全边界](SECURITY.md)
-- [变更记录](CHANGELOG.md)
-- [第三方依赖](THIRD_PARTY.md)
+| 想修改的功能 | 从这里开始 |
+| --- | --- |
+| Windows 程序入口、图标和版本 | [cmd/yaolink](cmd/yaolink) |
+| 局域网连接、设备配对、队列、互传与关机授权 | [internal/desktop](internal/desktop) |
+| Windows 托盘、自启动、媒体按键、文件对话框与密钥保护 | [internal/platform](internal/platform) |
+| 电脑管理页与手机遥控页 | [ui/web](ui/web) |
+| B 站播放器与账号列表 | [ui/extension](ui/extension) |
+| Android 扫码、持久配对和 WebView 桥接 | [android](android) |
+| 回归测试、构建和发布 | [tests](tests) · [scripts](scripts) · [GitHub Actions](.github/workflows/verify.yml) |
+
+从仓库根目录运行 `go test ./...`。Windows 构建入口为 [scripts/build.cmd](scripts/build.cmd)，生成 `dist/YaoLink.exe`。开发时可直接加载 `ui/extension`，使用发布包时仍加载 EXE 旁的 `Extension`。
+
+[架构与配对协议](docs/ARCHITECTURE.md) · [构建与发布](docs/BUILD.md) · [第三方依赖](THIRD_PARTY.md)
 
 ## 贡献与许可
 

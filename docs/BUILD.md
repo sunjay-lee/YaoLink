@@ -2,16 +2,20 @@
 
 ## Windows x64
 
-仓库根是 Go 模块。构建使用 Go 1.27.5 和 vendor。Windows 运行 build.cmd，产物位于 dist 目录。请从该目录运行，避免 Windows 将 Extension 与源码中的 extension 视作同一目录。Linux 交叉构建示例在仓库根执行。
+仓库根目录是 Go 模块。使用 Go 1.27.5 和仓库中的 `vendor` 即可离线构建。以下命令以仓库根目录为工作目录。
+
+Windows 可直接双击 [scripts/build.cmd](../scripts/build.cmd)，或在 PowerShell 运行 `.\scripts\build.cmd`。脚本先执行测试，再生成 `dist\YaoLink.exe`。请使用独立的可写目录运行程序，浏览器扩展会自动导出至 EXE 同级的 `Extension`。
+
+在 Linux 上交叉编译 Windows x64 版本时运行以下命令。
 
 ```sh
 go test -race -buildvcs=false ./...
 GOOS=windows GOARCH=amd64 go vet -buildvcs=false ./...
 mkdir -p dist
-GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOPROXY=off go build -buildvcs=false -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe .
+GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOPROXY=off go build -buildvcs=false -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe ./cmd/yaolink
 ```
 
-winres/winres.json 是版本资源来源。修改版本后用 go-winres v0.3.3 运行 `go-winres make --arch amd64`，提交生成的 syso。扩展和 Web 资源通过 go:embed 编进程序。依赖升级时核对 go.mod 和 go.sum，运行 go mod tidy、go mod vendor，更新第三方许可。
+[winres.json](../cmd/yaolink/winres/winres.json) 是图标和版本资源配置。更新版本后在 `cmd/yaolink` 目录使用 go-winres v0.3.3 执行 `go-winres make --arch amd64`，提交生成的 `rsrc_windows_amd64.syso`。修改扩展或网页资源清单时同步更新 [ui/embed.go](../ui/embed.go) 和 [ui/embed_test.go](../ui/embed_test.go)。依赖升级时核对 `go.mod` 和 `go.sum`，运行 `go mod tidy` 和 `go mod vendor`，更新第三方许可。
 
 ## Android
 
@@ -36,28 +40,28 @@ unset KS_PASS
 ## 回归
 
 ```bash
-for f in tests/*.cjs; do node "$f" || exit 1; done
+for f in tests/extension/*.cjs; do node "$f" || exit 1; done
 # 需要 Python Playwright 和 Chromium，可设置 CHROMIUM 为浏览器路径
-python tests/playlist.py
-python tests/desktop.py
+python tests/ui/playlist.py
+python tests/ui/desktop.py
 # 先将 YAOLINK_CONSCRYPT_JAR 与 ZXING 设为对应 JAR 绝对路径
-python tests/paired_ui.py
-bash tests/qr_batch.sh
+python tests/ui/paired_ui.py
+bash tests/android/qr_batch.sh
 # 传入打包好的 APK，使用模拟 Android 桥测试界面
-python tests/app_ui.py android/YaoLink.apk
-python tests/refresh_ui.py android/YaoLink.apk
-python tests/batch_ui.py android/YaoLink.apk
-python tests/long_ui.py android/YaoLink.apk
+python tests/ui/app_ui.py android/YaoLink.apk
+python tests/ui/refresh_ui.py android/YaoLink.apk
+python tests/ui/batch_ui.py android/YaoLink.apk
+python tests/ui/long_ui.py android/YaoLink.apk
 # 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后两项在 Linux 串行占用 39825 和 39826。
 ffmpeg -v error -f lavfi -i color=c=gray:s=160x90:r=4:d=100 -an -c:v libvpx /tmp/yaolink-test.webm
-python tests/routes_probe.py /tmp/yaolink-test.webm
-python tests/loopback_probe.py /tmp/yaolink-test.webm
-python tests/autoplay_probe.py /tmp/yaolink-test.webm
+python tests/ui/routes_probe.py /tmp/yaolink-test.webm
+python tests/ui/loopback_probe.py /tmp/yaolink-test.webm
+python tests/ui/autoplay_probe.py /tmp/yaolink-test.webm
 # JDK 21，keytool 和 Linux。测试仅绑定回环地址，需空闲的 39822 端口
 YAOLINK_INTEROP=1 go test -race -buildvcs=false -count=1 ./...
 ```
 
-desktop.py 使用临时目录中的测试副本和回环网卡，需先确认本机端口 39821、39822 空闲。Java 互操作测试把传输层私网检查在临时副本中替换为回环检查，使用临时 PKCS12。测试文件不进入 APK。只有 Windows 版本实际使用 DPAPI，Linux 平台适配仅供开发测试，不能作为发布服务部署。
+桌面浏览器用例通过 [loopback_host.py](../tests/ui/loopback_host.py) 与 Go 的临时构建覆盖文件模拟回环网卡，源码和发布程序不包含测试改动。运行 desktop.py 时需先确认本机端口 39821、39822 空闲。Java 互操作测试把传输层私网检查在临时副本中替换为回环检查，使用临时 PKCS12。测试文件不进入 APK。只有 Windows 版本实际使用 DPAPI，Linux 平台适配仅供开发测试，不能作为发布服务部署。
 
 另设 YAOLINK_CONSCRYPT_JAR 为本机 org.conscrypt:conscrypt-openjdk-uber:2.5.2 JAR 绝对路径，可在 YAOLINK_INTEROP=1 时复验旧密钥用途与现配置的差异。测试用文件 SHA-256 为 eaf537d98e033d0f0451cd1b8cc74e02d7b55ec882da63c88060d806ba89c348。只作测试依赖，未进入 APK。paired_ui.py 需要上述 YAOLINK_CONSCRYPT_JAR 与 ZXING 环境变量、JDK 和空闲的 39821、39822。建议在独立测试机逐个运行这些回环用例。
 
@@ -69,14 +73,14 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
 
 ## 维护者发布流程
 
-1. 从干净检出构建，在本机暂存所有计划修改后运行 `python3 scripts/preflight.py`。检查 `git status --short --ignored` 和 `git diff --cached --stat`。不要把个人测试报告、真实请求日志或签名文件放入仓库。新增资源须同时修改嵌入清单和测试，先检查 `go list -f '{{.EmbedFiles}}' .`。
+1. 从干净检出构建，在本机暂存所有计划修改后运行 `python3 scripts/preflight.py`。检查 `git status --short --ignored` 和 `git diff --cached --stat`。不要把个人测试报告、真实请求日志或签名文件放入仓库。新增资源须同时修改嵌入清单和测试，先检查 `go list -f '{{.EmbedFiles}}' ./ui`。
 2. 维护者使用自己控制的签名存储。主签名库、离线加密备份和口令分开保管。轮换计算机或发布人员前，用隔离的备份恢复副本签署一次测试构建，核对签名指纹后销毁测试副本。密钥丢失后不要直接用另一密钥发布同包名覆盖包。
 3. 完成构建和测试后，使用 `python3 scripts/package_release.py dist/YaoLink.exe android/YaoLink.apk dist/release` 生成 Windows 包、独立 EXE、APK、扩展、许可和校验表。该脚本只复制明确列出的附件。不要把开发目录或 dist 整体公开。
 4. 按版本名在同一提交创建标签。发布后核对标签、提交 ID、下载文件名、文件大小及 SHA-256，并从 Release 重新核对签名。不要用测试签名的 APK 覆盖已有正式附件。
 
 ## 发布清单
 
-1. 确认根目录 LICENSE、extension/LICENSE、web/licenses.txt 头部同步，核对第三方声明与 PRIVACY.md。项目采用 MITNC-1.0，标为源码可用。
+1. 确认根目录 LICENSE、ui/extension/LICENSE、ui/web/licenses.txt 头部同步，核对第三方声明与 PRIVACY.md。项目采用 MITNC-1.0，标为源码可用。
 2. 更新 AndroidManifest 的 versionCode、versionName、扩展 manifest、worker、管理界面与版本检查、winres 及文档。查找旧版号，保留历史记录。
 3. 用独立配置验证升级、回退、重新配对、拔线、换 IP 和撤销。按 COMPATIBILITY.md 走完 Windows 与 Android 实机验收。
 4. 用 Android Build Tools 的 apksigner verify --verbose --print-certs 检查签名和证书。Windows 公开发行前准备 Authenticode 签名。生成 SHA-256 摘要。
@@ -88,9 +92,9 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
 在工程根目录执行。需要 Python、Playwright 和 Chromium，以及按上文构建的 APK。若使用外部 Chromium，可设 CHROMIUM 为其绝对路径。脚本使用离线演示数据和临时浏览器环境，按选择器操作当前发布页面。请勿以真实配对二维码、下载凭据或个人播放记录替换样例。
 
     export YAOLINK_PREVIEW="$(mktemp -d)"
-    python tests/refresh_ui.py android/YaoLink.apk
-    python tests/batch_ui.py android/YaoLink.apk
-    python tests/readme_ui.py android/YaoLink.apk
-    python tests/readme_art.py
+    python tests/ui/refresh_ui.py android/YaoLink.apk
+    python tests/ui/batch_ui.py android/YaoLink.apk
+    python tests/ui/readme_ui.py android/YaoLink.apk
+    python tests/ui/readme_art.py
 
 最后一步从暂存目录选取界面截图，并用网页排版生成封面。它仅覆盖 docs/images 中对应的 13 个 PNG。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。

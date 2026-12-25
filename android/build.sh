@@ -8,7 +8,7 @@ out="$(mktemp -d)"
 trap 'rm -rf "$out"' EXIT
 mkdir -p "$out"/{assets,classes,dex}
 cp ../LICENSE ZXing-LICENSE.txt "$out/assets/"
-cp ../web/{phone.html,phone.js,icons.js,link.js,ui.css,logo.svg} native.js "$out/assets/"
+cp ../ui/web/{phone.html,phone.js,icons.js,link.js,ui.css,logo.svg} native.js "$out/assets/"
 sed -i 's@</body>@<script src="/native.js"></script></body>@' "$out/assets/phone.html"
 "$tools/aapt2" compile --dir res -o "$out/r.zip"
 "$tools/aapt2" link -I "$platform" --manifest AndroidManifest.xml -A "$out/assets" -o "$out/unsigned.apk" "$out/r.zip"

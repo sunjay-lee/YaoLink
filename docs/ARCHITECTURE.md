@@ -2,19 +2,24 @@
 
 ## 组件
 
-| 目录或文件 | 职责 |
+桌面端由 [cmd/yaolink](../cmd/yaolink) 启动。状态与权限归 [internal/desktop](../internal/desktop) 管理。系统适配层通过托盘回调读取接收目录、请求退出或重启，倒计时窗口只回报当前操作。窗口无权自行改变设备授权或绕过传输中的退出检查。
+
+| 代码入口 | 职责 |
 | --- | --- |
-| main.go、secure.go | 注册本机管理和扩展接口，按网卡创建监听，校验手机入口、建立会话、管理设备 |
-| trust_windows.go、tray_windows.go、platform_windows.go | Windows 当前用户密钥保护、网卡识别、托盘菜单、登录启动和受限媒体按键 |
-| export.go | 从内嵌资源导出到实际程序旁的 Extension，避免依赖工作目录 |
-| power*.go | 设备关机授权、一次性确认、倒计时与 Windows 本地取消窗口 |
-| media.go、queue.go、watch.go、series.go、extension/ | 媒体权限、可点播结果集、队列和接播状态。Manifest V3 扩展连接回环接口 |
-| link.go、chunks.go、storage*.go | 临时分享、文件列表、分块续传、单文件 Range 和流式目录 ZIP |
-| web/ | PC 管理和手机界面。目录内资源编译进 EXE，手机界面也打包到 APK |
-| android/src/ | Main 管理系统生命周期、文件选择、下载和桥接。Scan 处理二维码，Discovery 处理 DNS-SD，SecureLink 管理 TLS |
-| android/native.js | APK 专用异步请求、配对、连接恢复、上传桥接和返回键 |
-| tests/、*_test.go | 合成媒体数据、Java 与 Go 互操作和 Web 集成测试 |
-| vendor/、winres/ | 锁定的 Go 构建输入及 Windows 图标和版本信息 |
+| [app.go](../internal/desktop/app.go) · [hub.go](../internal/desktop/hub.go) | 服务生命周期、共享状态、托盘接入和安全退出 |
+| [network.go](../internal/desktop/network.go) · [secure.go](../internal/desktop/secure.go) | 网卡监听、配对、验证设备、重连和发现 |
+| [http.go](../internal/desktop/http.go) · [admin.go](../internal/desktop/admin.go) | 请求入口、来源检查、管理接口和二维码 |
+| [bridge.go](../internal/desktop/bridge.go) · [浏览器扩展](../ui/extension) | 回环通信、命令派发与播放器适配 |
+| [media.go](../internal/desktop/media.go) · [queue.go](../internal/desktop/queue.go) · [watch.go](../internal/desktop/watch.go) · [series.go](../internal/desktop/series.go) | 功能开关、临时队列、稍后再看和合集选择 |
+| [link.go](../internal/desktop/link.go) · [chunks.go](../internal/desktop/chunks.go) · [storage.go](../internal/desktop/storage.go) | 剪贴板、文件分享、分块续传、Range 与流式 ZIP |
+| [power.go](../internal/desktop/power.go) | 关机授权、一次性确认、心跳、倒计时与取消 |
+| [internal/platform](../internal/platform) | Windows 用户密钥保护、托盘、登录启动、媒体键、存储与电源操作。Linux 文件仅供本地测试 |
+| [ui/embed.go](../ui/embed.go) · [export.go](../internal/desktop/export.go) | 按清单嵌入网页和扩展。启动时将扩展导出至程序旁的 `Extension` |
+| [ui/web](../ui/web) | 电脑管理页、手机遥控页及共享脚本和样式。Android 也使用同一份手机页面 |
+| [android/src](../android/src) · [android/native.js](../android/native.js) | 扫码、发现、加密连接、文件选择、下载和返回键 |
+| [tests](../tests) | 依赖浏览器、Android Java 或扩展脚本的测试。Go 单元测试与对应包同目录 |
+
+根目录的 `go.mod`、`go.sum` 和 [vendor](../vendor) 共同固定 Go 构建依赖。Windows 版本资源随 [命令入口](../cmd/yaolink/winres) 维护。构建与测试步骤详见[开发指南](BUILD.md)。
 
 Android 使用 Java、平台 WebView 和同一份 HTML/CSS/JS。界面随包固定发布，避免两套媒体交互各自演进。未采用 Compose。WebView 只承载包内页面，原生桥只允许固定请求，禁止从远程加载脚本，不使用跳过证书警告的 WebView 回调。第三方 HTTPS 封面图片依赖 B 站图床。Android 端签名密钥和电脑私钥均不进入脚本。
 

@@ -17,12 +17,12 @@ out = args.output
 out.mkdir(parents=True, exist_ok=True)
 if any(out.iterdir()):
     cli.error("Choose a new, empty release directory")
-version = json.loads((root / "extension/manifest.json").read_text(encoding="utf8"))["version"]
+version = json.loads((root / "ui/extension/manifest.json").read_text(encoding="utf8"))["version"]
 if not re.fullmatch(r"\d+\.\d+\.\d+", version):
     cli.error("Invalid version")
 base = f"YaoLink-{version}"
 ext = ["manifest.json", "LICENSE", "worker.js", "account.js", "metadata.js", "player.js", "playlist.js"]
-extension = {"Extension/" + name: (root / "extension" / name).read_bytes() for name in ext}
+extension = {"Extension/" + name: (root / "ui/extension" / name).read_bytes() for name in ext}
 license_data = (root/"LICENSE").read_bytes()
 if extension["Extension/LICENSE"] != license_data:
     cli.error("Stale extension license")
@@ -35,7 +35,7 @@ with ZipFile(args.apk) as apk:
     if apk.testzip() or apk.read("assets/LICENSE") != license_data or "classes.dex" not in apk.namelist():
         cli.error("Invalid Android package")
     for f in ["phone.js", "link.js", "icons.js", "ui.css", "logo.svg", "phone.html", "native.js", "ZXing-LICENSE.txt"]:
-        p = root / ("android" if f in {"native.js", "ZXing-LICENSE.txt"} else "web") / f
+        p = root / ("android" if f in {"native.js", "ZXing-LICENSE.txt"} else "ui/web") / f
         actual = apk.read("assets/" + f)
         expected = p.read_bytes()
         if f == "phone.html":
@@ -56,7 +56,7 @@ def archive(name, files):
 (out / "LICENSE.txt").write_bytes(license_data)
 archive(base + "-extension.zip", extension)
 windows = {base + ".exe": exe, **extension}
-for n in ["LICENSE", "PRIVACY.md", "SECURITY.md", "docs/USAGE.md", "web/licenses.txt"]:
+for n in ["LICENSE", "PRIVACY.md", "SECURITY.md", "docs/USAGE.md", "ui/web/licenses.txt"]:
     windows[Path(n).name] = (root/n).read_bytes()
 windows["START.txt"] = (
     f"YaoLink {version}\r\n\r\n"

@@ -50,3 +50,8 @@ Login Data
 .vscode/settings.json
 .DS_Store
 Thumbs.db
+
+# Direct go build and go test -c outputs
+/yaolink
+/cmd/yaolink/yaolink
+*.test

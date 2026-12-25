@@ -43,19 +43,19 @@ jobs:
           go vet ./...
           GOOS=windows GOARCH=amd64 go vet ./...
           YAOLINK_INTEROP=1 go test -race -count=1 -timeout=240s ./...
-          for f in tests/*.cjs; do node "$f"; done
+          for f in tests/extension/*.cjs; do node "$f"; done
       - name: Build Windows x64
         run: |
           mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe .
-          cp LICENSE THIRD_PARTY.md web/licenses.txt dist/
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe ./cmd/yaolink
+          cp LICENSE THIRD_PARTY.md ui/web/licenses.txt dist/
       - name: Prepare ZXing and check QR decoding
         run: |
           set -euo pipefail
           export ZXING="$RUNNER_TEMP/zxing.jar"
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$ZXING"
           echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING" | sha256sum -c -
-          bash tests/qr_batch.sh
+          bash tests/android/qr_batch.sh
       - name: Compile and verify Android with a disposable test key
         run: |
           set -euo pipefail
