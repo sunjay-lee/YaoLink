@@ -42,7 +42,7 @@ func TestCollectionInTemporaryQueue(t *testing.T) {
 		h.pump(a, st)
 	}
 	apply(cmd)
-	if len(s.Items) != 2 || s.Now.Key != B.Key || s.Items[0].Key != C.Key || s.Items[1].Key != D.Key {
+	if len(s.Items) != 3 || s.Now.Key != B.Key || s.Items[0].Key != B.Key || s.Items[1].Key != C.Key || s.Items[2].Key != D.Key {
 		t.Fatal("wrong order", s.Items)
 	}
 	for idx, key := range []string{C.Key, D.Key} {

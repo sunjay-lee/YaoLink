@@ -106,7 +106,7 @@ func TestTwoClientsTLS(t *testing.T) {
 	code := h.Code
 	lan := h.handler(&h.Current)
 	st := state{ID: "client/1", Site: "哔哩哔哩", Media: "BV0000000003:1", LibraryCap: true, Ready: true, FeedCap: true}
-	a := &agent{Seen: time.Now(), Tabs: []state{st}, Queue: make(chan pending, 8), Version: "3.1.0"}
+	a := &agent{Seen: time.Now(), Tabs: []state{st}, Queue: make(chan pending, 8), Version: "3.1.1"}
 	h.Agents["client"] = a
 	h.Unlock()
 	web := func(path, body, key string) *httptest.ResponseRecorder {

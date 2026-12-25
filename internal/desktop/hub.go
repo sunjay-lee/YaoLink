@@ -29,10 +29,10 @@ type device struct {
 	Files, Clipboard bool
 }
 type state struct {
-	TempCount, WatchCount                                    int
+	QueuePending, TempCount, WatchCount                      int
 	WatchKnown                                               bool
 	QueueMode                                                string
-	QueueActive, QueuePrev                                   bool
+	QueueActive, QueuePrev, QueuePaused                      bool
 	QueueRevision                                            uint64
 	Standby                                                  bool
 	ID                                                       string
@@ -51,6 +51,7 @@ type command struct {
 	Actor     string   `json:",omitempty"`
 	Revision  uint64   `json:",omitempty"`
 	requested []string
+	laterPage int // paginated Mine view over a validated full account snapshot
 
 	ModeVersion                      uint64     `json:"-"`
 	Move                             *queueMove `json:"-"`

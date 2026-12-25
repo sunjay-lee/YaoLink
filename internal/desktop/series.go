@@ -138,7 +138,7 @@ func (h *hub) groupCommand(w http.ResponseWriter, c *command, t string, s *shelf
 		if len(chosen) != n {
 			return fail("选中稿件已变化，请刷新")
 		}
-		s.Items = slices.DeleteFunc(s.Items, func(row videoItem) bool { return chosen[row.Key] })
+		s.removeRows(func(row videoItem) bool { return chosen[row.Key] })
 		s.Revision++
 		return done(map[string]any{"removed": n, "revision": s.Revision})
 	case "cancelBatch":
@@ -205,7 +205,7 @@ func (h *hub) groupCommand(w http.ResponseWriter, c *command, t string, s *shelf
 		}
 		if added > 0 {
 			s.Revision++
-			if s.Now.Key == "" && !s.accountPlaying() {
+			if len(s.Items) == added && !s.accountPlaying() {
 				s.PauseQueue = false
 			}
 		}
@@ -226,19 +226,28 @@ func (h *hub) groupCommand(w http.ResponseWriter, c *command, t string, s *shelf
 			if v, ok := previous[rows[i].Key]; ok {
 				rows[i].Group = v.Group
 				rows[i].GroupName = v.GroupName
+				rows[i].Played = v.Played
 			}
 		}
-		rest := append([]videoItem{}, rows[1:]...)
-		for _, v := range s.Items {
+		// Insert a run at the cursor, leaving both history and the old tail in order.
+		rest := make([]videoItem, 0, len(rows)+len(s.Items))
+		split := s.nextIndex()
+		for _, v := range s.Items[:split] {
+			if !seen[v.Key] {
+				rest = append(rest, v)
+			}
+		}
+		rest = append(rest, rows...)
+		for _, v := range s.Items[split:] {
 			if !seen[v.Key] {
 				rest = append(rest, v)
 			}
 		}
 		if len(rest) > maxQueue {
-			return fail("待播视频超过 2000 条，请先整理临时队列")
+			return fail("临时队列超过 2000 条，请先整理队列")
 		}
 		id := c.ID
-		*c = s.prepareJump(st, t, rows[0], false, false, f)
+		*c = s.prepareJump(st, t, rows[0], false, f)
 		c.ID = id
 		c.Move.Plan = rest
 		c.Move.Watch = false

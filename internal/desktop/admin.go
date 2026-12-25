@@ -282,7 +282,7 @@ func (h *hub) admin(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	for _, a := range h.Agents {
-		if time.Since(a.Seen) < 10*time.Second && a.Version == "3.1.0" {
+		if time.Since(a.Seen) < 10*time.Second && a.Version == "3.1.1" {
 			ready = true
 		}
 	}

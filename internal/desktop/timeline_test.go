@@ -11,7 +11,7 @@ func TestFollowingOnly(t *testing.T) {
 	h, lan := fixture()
 	k := paired(t, h, lan)
 	id := "client/1"
-	a := &agent{Version: "3.1.0", Seen: time.Now(), Tabs: []state{{ID: id, LibraryCap: true, FeedCap: true, Site: "哔哩哔哩"}}, Queue: make(chan pending, 4)}
+	a := &agent{Version: "3.1.1", Seen: time.Now(), Tabs: []state{{ID: id, LibraryCap: true, FeedCap: true, Site: "哔哩哔哩"}}, Queue: make(chan pending, 4)}
 	h.Agents["client"] = a
 	call := func(action, item string) int {
 		payload, _ := json.Marshal(command{ID: id, Action: action, Item: item, Value: 1})
@@ -38,7 +38,7 @@ func TestFollowingOnly(t *testing.T) {
 	if call("updates", "") != 409 {
 		t.Fatal("missing extension update")
 	}
-	a.Version = "3.1.0"
+	a.Version = "3.1.1"
 	act, arg := "updates", ""
 	result := make(chan int, 1)
 	go func() { result <- call(act, arg) }()

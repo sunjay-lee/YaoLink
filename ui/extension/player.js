@@ -202,7 +202,7 @@
       },
       true,
     );
-  async function command({ Action: a, Value: n, Item, Source, Origin, Actor }) {
+  async function command({ Action: a, Value: n, Item, Source, Actor }) {
     if (a === "jump" && Item && Item !== Source && lists?.media() === Item)
       return { data: { opened: Item, full: !!document.fullscreenElement } };
     if (Source && lists?.media() !== Source)
@@ -243,20 +243,14 @@
           !/^BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,4}$/.test(Item)
         )
           throw Error("无效的选集");
-        const [bv, part] = Item.split(":");
         const full = inFull(v);
         adjusted = false;
         if (Item === lists.media()) {
           if (v.ended || v.duration - v.currentTime < 0.5) v.currentTime = 0;
         } else {
-          setTimeout(() => {
-            if (Origin === "series" && lists.advance)
-              return lists.advance(Item, Source);
-            if (lists.media() === (Source || ""))
-              location.assign(
-                "https://www.bilibili.com/video/" + bv + "/?p=" + part,
-              );
-          }, 150);
+          // All queue sources use the same in-page path, including a
+          // collection added one video at a time and watch-later playback.
+          setTimeout(() => lists.advance(Item, Source || "", video), 150);
         }
         return { data: { full, opened: Item } };
       }

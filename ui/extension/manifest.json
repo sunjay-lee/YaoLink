@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "YaoLink · 局域网助手",
-  "version": "3.1.0",
+  "version": "3.1.1",
   "description": "在手机上直接浏览、点播 B 站视频，也可控制电脑上的网页播放器。",
   "permissions": ["activeTab", "scripting", "alarms", "storage"],
   "host_permissions": [

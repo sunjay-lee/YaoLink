@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// The ordered account snapshot is separate from the destructive dequeue
-// semantics of a temporary list. The client cannot supply the snapshot.
+// The ordered account snapshot has its own cursor, independent of the temporary list.
+// The client cannot supply the snapshot.
 type watchList struct {
 	Synced            int64
 	Rows              []videoItem
@@ -92,6 +92,10 @@ func (q *watchList) step(media string, prev bool) (videoItem, bool) {
 	return q.Rows[i], true
 }
 func (q *watchList) accept(m *queueMove) {
+	// A direct selection supersedes a previously scheduled one-off insertion.
+	if !m.Automatic && !m.Button {
+		q.Insert = videoItem{}
+	}
 	if q.Insert.Key != "" && q.Insert.Key == m.To.Key {
 		if q.Interlude == "" || m.From.Key != q.Interlude {
 			q.Anchor = m.From.Key
@@ -113,6 +117,9 @@ func (q *watchList) accept(m *queueMove) {
 }
 func (s *shelf) stopAccount() {
 	if s.Watch != nil {
+		if s.Watch.Started {
+			s.PauseQueue = true
+		}
 		s.Watch = nil
 		s.Revision++
 		if s.InFlight != nil && s.InFlight.Watch {
@@ -150,7 +157,7 @@ func (s *shelf) accountResult(p pending, b json.RawMessage, f options) answer {
 		if !mediaKey.MatchString(r.Key) || len(r.Title) > 1200 || len(r.Image) > 800 || seen[bv(r.Key)] {
 			continue
 		}
-		r.Group, r.GroupName = "", ""
+		r.Group, r.GroupName, r.Played = "", "", 0
 		r.Origin, r.owner = "watchQueue", p.Owner
 		seen[bv(r.Key)] = true
 		rows = append(rows, r)
@@ -223,7 +230,7 @@ func (h *hub) watchCommand(w http.ResponseWriter, c *command, t string, s *shelf
 			return fail("请刷新稍后再看")
 		}
 		id := c.ID
-		*c = s.prepareJump(st, t, s.Watch.Rows[n], false, false, f)
+		*c = s.prepareJump(st, t, s.Watch.Rows[n], false, f)
 		c.Move.Watch = true
 		c.ID = id
 		return false, "watchQueue", "watchQueue"

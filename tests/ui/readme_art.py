@@ -9,7 +9,7 @@ base=Path(__file__).resolve().parents[2]
 staging=Path(os.environ["YAOLINK_PREVIEW"])
 out=base/"docs"/"images"
 out.mkdir(parents=True,exist_ok=True)
-shots="home controller series group watch pick confirm files desktop updates web-control shutdown".split()
+shots="home controller series group retained played watch pick confirm files desktop updates web-control shutdown".split()
 for name in shots:
     shutil.copyfile(staging/(name+".png"),out/(name+".png"))
 def inline(path):

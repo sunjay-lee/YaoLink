@@ -1,5 +1,60 @@
-// Return only public playlist fields. The page script has no extension privileges.
+// This main-world adapter has no extension privileges. Exchange only public
+// playlist data and validated video identifiers, never a caller-supplied URL.
 (() => {
+  // The site's router is optional. Only try an ordinary, same-site video
+  // route supported by the current page. The isolated side verifies playback.
+  document.addEventListener("yao:switch-video", (event) => {
+    try {
+      const m =
+        typeof event.detail === "string" &&
+        /^(BV[A-Za-z0-9]{10}):([1-9][0-9]{0,4})$/.exec(event.detail);
+      const source = /^\/(?:en\/)?video\/(BV[A-Za-z0-9]{10})\/?$/.exec(
+        location.pathname,
+      );
+      if (!m || !source) return;
+      const app = document.getElementById("app");
+      const router =
+        app?.__vue__?.$router ||
+        app?.__vue_app__?.config?.globalProperties?.$router;
+      const path =
+        (location.pathname.startsWith("/en/") ? "/en" : "") +
+        "/video/" +
+        m[1] +
+        "/?p=" +
+        m[2];
+      if (router?.resolve && router.push && router.mode !== "hash") {
+        const resolved = router.resolve(path);
+        const target = resolved?.route || resolved;
+        const current = router.currentRoute?.value || router.currentRoute;
+        if (
+          target?.matched?.length &&
+          target.matched.at(-1) === current?.matched?.at(-1) &&
+          target.path?.replace(/\/$/, "") === path.split("/?")[0] &&
+          String(target.query?.p || 1) === m[2]
+        ) {
+          const result = router.push(path);
+          if (result !== false) {
+            event.preventDefault();
+            Promise.resolve(result).catch(() => {});
+            return;
+          }
+        }
+      }
+      const player = window.player;
+      if (
+        m[2] === "1" &&
+        typeof player?.changeVideo === "function" &&
+        typeof player.getManifest === "function" &&
+        player.getManifest()?.bvid === source[1]
+      ) {
+        const result = player.changeVideo({ bvid: m[1] });
+        if (result !== false) {
+          event.preventDefault();
+          Promise.resolve(result).catch(() => {});
+        }
+      }
+    } catch {}
+  });
   const page = (p) => ({
     page: p.page,
     cid: p.cid,

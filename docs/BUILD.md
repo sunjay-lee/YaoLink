@@ -43,6 +43,7 @@ unset KS_PASS
 for f in tests/extension/*.cjs; do node "$f" || exit 1; done
 # 需要 Python Playwright 和 Chromium，可设置 CHROMIUM 为浏览器路径
 python tests/ui/playlist.py
+python tests/ui/fullscreen_switch.py
 python tests/ui/desktop.py
 # 先将 YAOLINK_CONSCRYPT_JAR 与 ZXING 设为对应 JAR 绝对路径
 python tests/ui/paired_ui.py
@@ -52,11 +53,13 @@ python tests/ui/app_ui.py android/YaoLink.apk
 python tests/ui/refresh_ui.py android/YaoLink.apk
 python tests/ui/batch_ui.py android/YaoLink.apk
 python tests/ui/long_ui.py android/YaoLink.apk
-# 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后两项在 Linux 串行占用 39825 和 39826。
+python tests/ui/queue_ui.py android/YaoLink.apk
+# 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后三项在 Linux 串行占用 39825 和 39826。
 ffmpeg -v error -f lavfi -i color=c=gray:s=160x90:r=4:d=100 -an -c:v libvpx /tmp/yaolink-test.webm
 python tests/ui/routes_probe.py /tmp/yaolink-test.webm
 python tests/ui/loopback_probe.py /tmp/yaolink-test.webm
 python tests/ui/autoplay_probe.py /tmp/yaolink-test.webm
+python tests/ui/queue_sources.py /tmp/yaolink-test.webm
 # JDK 21，keytool 和 Linux。测试仅绑定回环地址，需空闲的 39822 端口
 YAOLINK_INTEROP=1 go test -race -buildvcs=false -count=1 ./...
 ```
@@ -95,6 +98,7 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
     python tests/ui/refresh_ui.py android/YaoLink.apk
     python tests/ui/batch_ui.py android/YaoLink.apk
     python tests/ui/readme_ui.py android/YaoLink.apk
+    python tests/ui/queue_ui.py android/YaoLink.apk
     python tests/ui/readme_art.py
 
-最后一步从暂存目录选取界面截图，并用网页排版生成封面。它仅覆盖 docs/images 中对应的 13 个 PNG。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。
+最后一步从暂存目录选取界面截图，并用网页排版生成封面。它仅覆盖 docs/images 中对应的 15 个 PNG。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。

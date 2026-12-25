@@ -2991,6 +2991,21 @@ footer a {
   background: none;
   font-weight: 600;
 }
+#tempFilters {
+  display: flex;
+  gap: 8px;
+  margin: 8px 0;
+}
+#tempFilters button {
+  min-height: 38px;
+  border-radius: 20px;
+  font-size: 14px;
+  padding: 0 16px;
+}
+#tempFilters button[aria-pressed="true"] {
+  color: var(--accent);
+  background: color-mix(in srgb, var(--accent) 14%, transparent);
+}
 #queueActions {
   gap: 8px;
 }

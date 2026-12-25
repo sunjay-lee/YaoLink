@@ -6,6 +6,25 @@
 
 [使用手册](docs/USAGE.md) · [版本更新](CHANGELOG.md) · [源码导航](#源码导航) · [构建与测试](docs/BUILD.md) · [测试报告](docs/TEST-3.1.0.md) · [安全说明](SECURITY.md) · [兼容性](docs/COMPATIBILITY.md)
 
+## 3.1.1 试用版改动
+
+- 在「我的 → 稍后再看」或「队列 → 稍后再看」点播，上一条、下一条和自动接播都按账号列表顺序执行。只浏览列表不会切换播放来源。
+- 临时队列保留所有条目。「本次已播」按最近播放排序，点一条即可回看，接播仍按原队列顺序。记录只保留在本次会话中。
+- 扩展优先在当前 B 站播放器内切换视频。需要整页跳转时，浏览器仍可能退出全屏。电脑端可开启「切换后恢复全屏」。
+
+<details>
+<summary>查看 3.1.1 临时队列和本次已播的界面</summary>
+
+以下截图来自 APK 内置页面，使用演示数据。
+
+| 全部条目按队列顺序显示 | 本次已播按最近播放排序 |
+| :---: | :---: |
+| [![临时队列全部条目](docs/images/retained.png)](docs/images/retained.png) | [![本次已播与原始位置](docs/images/played.png)](docs/images/played.png) |
+
+</details>
+
+详见[变更记录](CHANGELOG.md)和[验证范围](docs/TEST-3.1.1.md)。下方已发布的 3.1.0 安装包不含这些改动。
+
 ## 下载 3.1.0
 
 [Windows x64 便携包](https://github.com/sunjay-lee/YaoLink/releases/download/v3.1.0/YaoLink-3.1.0-windows-x64.zip) · [Android 10+ APK](https://github.com/sunjay-lee/YaoLink/releases/download/v3.1.0/YaoLink-3.1.0.apk) · [单独 EXE 与全部附件](https://github.com/sunjay-lee/YaoLink/releases/tag/v3.1.0) · [SHA-256](https://github.com/sunjay-lee/YaoLink/releases/download/v3.1.0/SHA256SUMS.txt)
@@ -34,7 +53,7 @@
 
 ### 从合集排到临时队列
 
-点视频标题展开选集。想从正在看的位置继续，点「从本集连播」。想留到后面看，点「＋ 全部」。整组移除只影响这一批还没播放的条目，单独添加的同一集会保留。
+点视频标题展开选集。想从正在看的位置继续，点「从本集连播」。想留到后面看，点「＋ 全部」。3.1.1 的整组移除包括这一批的已播条目，单独添加的同一集会保留。
 
 | 合集选集 | 临时队列分组 | 管理与多选 |
 | :---: | :---: | :---: |

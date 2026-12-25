@@ -129,6 +129,7 @@ func (f options) allowed(action string) bool {
 }
 
 type videoItem struct {
+	Played    uint64 `json:"played,omitempty"` // Local playback order only, never supplied by a client.
 	Group     string `json:"group,omitempty"`
 	GroupName string `json:"groupName,omitempty"`
 
@@ -157,7 +158,8 @@ type shelf struct {
 	Watch      *watchList
 
 	ModeVersion uint64
-	Previous    []videoItem
+	Home        videoItem
+	Gap         int
 	Now         videoItem
 	Revision    uint64
 	InFlight    *queueMove
@@ -211,13 +213,6 @@ func (h *hub) apply(f options) {
 				delete(s.Known, k)
 			}
 		}
-		clean := []videoItem{}
-		for _, i := range s.Items {
-			if f.allowed("queue") && f.allowed(i.Origin) {
-				clean = append(clean, i)
-			}
-		}
-		s.Items = clean
 		if !f.allowed("watchQueue") {
 			s.stopAccount()
 		} else if s.Watch != nil && !f.allowed(s.Watch.Insert.Origin) {
@@ -240,13 +235,6 @@ func (h *hub) revoke(t string) {
 				delete(s.Known, k)
 			}
 		}
-		clean := []videoItem{}
-		for _, i := range s.Items {
-			if i.owner != t {
-				clean = append(clean, i)
-			}
-		}
-		s.Items = clean
 		if s.Watch != nil {
 			if s.Watch.Owner == t {
 				s.stopAccount()
@@ -300,7 +288,7 @@ func (h *hub) remember(s *shelf, p pending, b json.RawMessage) {
 		if !mediaKey.MatchString(i.Key) || len(i.Title) > 1200 || len(i.Image) > 800 {
 			continue
 		}
-		i.Group, i.GroupName = "", ""
+		i.Group, i.GroupName, i.Played = "", "", 0
 		i.Origin = p.Cmd.Action
 		if i.Origin == "findSeries" {
 			i.Origin = "playlist"
@@ -314,6 +302,19 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 	f := h.Options
 	if c.Action != "queue" && c.Action != "watchView" && c.Action != "cancelBatch" && s.busy() {
 		return fail("正在切换视频，请稍候")
+	}
+	// "Mine" and "Queue" both use the same full, ordered account snapshot.
+	// Reading one page must not select a new playback source.
+	if f.allowed("watchQueue") {
+		if c.Action == "later" && pageNumber(c.Value) {
+			c.laterPage = int(c.Value)
+			c.Action = "watchQueue"
+			c.Value = 1
+		}
+		// Also accept the former phone UI's openItem shape.
+		if c.Action == "openItem" && c.Origin == "later" {
+			c.Action = "playWatch"
+		}
 	}
 	switch c.Action {
 	case "seriesStart", "findSeries", "groupAdd", "removeMany", "previewBatch", "batchStep", "cancelBatch":
@@ -353,16 +354,8 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 			c.Action = "openItem"
 		}
 		if c.Action == "openItem" {
-			if !s.accountPlaying() && f.allowed("queue") {
-				for _, it := range s.Items {
-					if it.Key == item.Key {
-						position, id := c.Position, c.ID
-						*c = s.prepareJump(st, t, it, false, false, f)
-						c.Position, c.ID = position, id
-						return false, "queue", it.Origin
-					}
-				}
-			}
+			// The source of a direct card is explicit. Matching a retained row
+			// in another list must not silently start that list.
 			c.Action = "jump"
 			c.Value = 0
 			c.Source = st.Media
@@ -371,17 +364,16 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 		if !f.allowed("queue") {
 			return fail("电脑端已关闭队列")
 		}
-		if c.Action == "insert" || (s.Now.Key == "" && !s.accountPlaying()) {
-			s.PauseQueue = false
-		}
-		if c.Action == "insert" && s.accountPlaying() {
+		if c.Action == "insert" {
 			if item.Key == st.Media {
 				return fail("当前视频正在播放")
 			}
-			s.Watch.Insert = item
-			s.Revision++
-			out(w, map[string]any{"inserted": true})
-			return true, "", ""
+			if s.accountPlaying() {
+				s.Watch.Insert = item
+				s.Revision++
+				out(w, map[string]any{"inserted": true})
+				return true, "", ""
+			}
 		}
 		for i, v := range s.Items {
 			if v.Key == item.Key {
@@ -390,15 +382,22 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 					return true, "", ""
 				}
 				item = v
-				s.Items = append(s.Items[:i], s.Items[i+1:]...)
+				if i < s.Gap {
+					s.Gap--
+				}
+				s.Items = slices.Delete(s.Items, i, i+1)
 				break
 			}
 		}
 		if len(s.Items) >= maxQueue {
 			return fail("队列已满，最多 2000 项")
 		}
+		// A duplicate, a failed add or simply browsing must not restart a paused list.
+		if c.Action == "insert" || (len(s.Items) == 0 && !s.accountPlaying()) {
+			s.PauseQueue = false
+		}
 		if c.Action == "insert" {
-			s.Items = append([]videoItem{item}, s.Items...)
+			s.Items = slices.Insert(s.Items, s.nextIndex(), item)
 		} else {
 			s.Items = append(s.Items, item)
 		}
@@ -409,16 +408,10 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 		}
 		if c.Action == "clear" {
 			s.Items = nil
-			s.resetHistory()
+			s.resetCursor()
 			s.Notice = ""
 		} else if c.Action != "queue" {
-			idx := -1
-			for n, i := range s.Items {
-				if i.Key == c.Item {
-					idx = n
-					break
-				}
-			}
+			idx := s.index(c.Item)
 			if idx < 0 {
 				return fail("队列已更新，请刷新")
 			}
@@ -432,13 +425,10 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 					s.Items[idx], s.Items[idx-1] = s.Items[idx-1], s.Items[idx]
 				}
 			case "removeItem":
-				s.Items = append(s.Items[:idx], s.Items[idx+1:]...)
+				s.removeRows(func(row videoItem) bool { return row.Key == c.Item })
 			case "playQueued":
-				if s.busy() {
-					return fail("正在切换视频，请稍候")
-				}
 				id := c.ID
-				*c = s.prepareJump(st, t, s.Items[idx], false, false, f)
+				*c = s.prepareJump(st, t, s.Items[idx], false, f)
 				c.Move.Watch = false
 				c.ID = id
 				return false, "queue", s.Items[idx].Origin
@@ -457,7 +447,13 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 			rows[n].Image = ""
 		}
 	}
-	out(w, map[string]any{"rows": rows, "count": len(s.Items), "auto": f.allowed("auto"), "active": s.Now.Key != "", "previous": len(s.Previous), "revision": s.Revision})
+	var current, next string
+	if !s.accountPlaying() && !s.PauseQueue {
+		current = s.Now.Key
+		item, _ := s.nextItem(st.Media)
+		next = item.Key
+	}
+	out(w, map[string]any{"rows": rows, "count": len(rows), "auto": f.allowed("auto"), "active": current != "", "current": current, "next": next, "revision": s.Revision})
 	return true, "", ""
 }
 func (h *hub) dispatchAuto(a *agent, tab string, c command, owner, feature, origin string) bool {
@@ -492,13 +488,35 @@ func (h *hub) result(client string, p pending, xerr string, b json.RawMessage) a
 	}
 	switch p.Cmd.Action {
 	case "pick":
+		// Tapping the already selected episode does not leave either queue.
+		if p.Cmd.Source != "" && p.Cmd.Source == p.Cmd.Item {
+			break
+		}
 		s.PauseQueue = true
 		if s.Watch != nil {
 			s.Watch.Started = false
 		}
-		s.resetHistory()
+		s.resetCursor()
 	case "watchQueue", "addLater", "dropLater", "reviewWatch":
 		r := s.accountResult(p, b, h.Options)
+		if r.Error == "" && p.Cmd.laterPage > 0 {
+			// Return only this page to Mine. The desktop keeps neighbouring pages
+			// for transport commands and only authorizes visible rows for quick-add.
+			rows := s.Watch.Rows
+			page := p.Cmd.laterPage
+			const size = 20
+			visible := slices.Clone(rows[min((page-1)*size, len(rows)):min(page*size, len(rows))])
+			for i := range visible {
+				visible[i].Origin = "later"
+				if !h.Options.Covers {
+					visible[i].Image = ""
+				}
+			}
+			pageData, _ := json.Marshal(map[string]any{"page": page, "rows": visible, "total": len(rows), "more": page*size < len(rows)})
+			p.Cmd.Action = "later"
+			h.remember(s, p, pageData)
+			return answer{Data: pageData}
+		}
 		if p.Cmd.Action == "reviewWatch" && r.Error == "" {
 			return s.prepareBatch(p, b, h.Options)
 		}
@@ -567,10 +585,11 @@ func (h *hub) pump(a *agent, st state) {
 					m.From = videoItem{}
 				}
 				s.finishMove(m)
+				s.markPlaying(st)
 				p.Move = nil
 			} else if p.Direct {
 				p.Direct = false
-				s.resetHistory()
+				s.resetCursor()
 				s.PauseQueue = true
 				if s.Watch != nil {
 					s.Watch.Started = false
@@ -597,7 +616,8 @@ func (h *hub) pump(a *agent, st state) {
 		}
 	}
 	if !s.busy() && s.Now.Key != "" && st.Ready && st.Media != "" && st.Media != s.Now.Key {
-		s.resetHistory()
+		s.resetCursor()
+		s.PauseQueue = !s.accountPlaying()
 	}
 	if w := s.Watch; w != nil && w.Started && !s.busy() && st.Ready && st.Media != "" &&
 		st.Media != w.Interlude && bv(st.Media) != bv(w.Detached) && w.index(st.Media) < 0 {
@@ -606,6 +626,7 @@ func (h *hub) pump(a *agent, st state) {
 		w.Interlude, w.Anchor = "", ""
 		s.Revision++
 	}
+	s.markPlaying(st)
 	if st.EndID != "" && st.EndID != s.End {
 		// The extension repeats the same EndID briefly. Wait for the ready snapshot.
 		if f := s.Follow; f != nil && f.Target == st.Media && st.EndMedia == st.Media && !st.Ready {
@@ -622,7 +643,7 @@ func (h *hub) pump(a *agent, st state) {
 		if !ok || s.busy() {
 			return
 		}
-		cmd := s.prepareJump(st, next.owner, next, false, false, h.Options)
+		cmd := s.prepareJump(st, next.owner, next, false, h.Options)
 		cmd.Move.Automatic = true
 		if !h.dispatchAuto(a, tab, cmd, next.owner, "auto", next.Origin) {
 			s.InFlight = nil
@@ -647,7 +668,9 @@ func (h *hub) mobileState(w http.ResponseWriter, t string) {
 			if h.Options.allowed("queue") {
 				tabs[i].Count = len(s.Items)
 				tabs[i].QueueActive = s.Now.Key != ""
-				tabs[i].QueuePrev = len(s.Previous) > 0
+				tabs[i].QueuePaused = s.PauseQueue
+				_, tabs[i].QueuePrev = s.previousItem()
+				tabs[i].QueuePending = len(s.Items) - s.nextIndex()
 				tabs[i].QueueRevision = s.Revision
 				tabs[i].QueueMode = "temp"
 				tabs[i].TempCount = len(s.Items)

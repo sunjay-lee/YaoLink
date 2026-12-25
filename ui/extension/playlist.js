@@ -80,7 +80,7 @@
       .split(":")
       .reduce((a, b) => 60 * a + (Number(b) || 0), 0);
   let cache = null,
-    switchTimer,
+    switching = null,
     lastMedia = "",
     since = 0;
   function groupData(d, b) {
@@ -220,42 +220,152 @@
       );
     return (cache = { source, ...groups, at: Date.now() });
   }
-  function navigate(x, isPart, source) {
-    if (route() !== source) return;
+  // A route can change before the video. Wait for evidence from the player
+  // as well as the expected BV + part. A failed attempt gets one navigation.
+  function stopSwitch() {
+    if (!switching) return;
+    clearTimeout(switching.timer);
+    switching = null;
+  }
+  window.addEventListener("pagehide", stopSwitch);
+  window.addEventListener("popstate", stopSwitch);
+  for (const type of ["pointerdown", "keydown"])
+    window.addEventListener(
+      type,
+      (e) => {
+        if (e.isTrusted && e.code !== "F24") stopSwitch();
+      },
+      true,
+    );
+  document.addEventListener(
+    "loadedmetadata",
+    (e) => {
+      if (switching && e.target instanceof HTMLVideoElement)
+        switching.loaded = e.target;
+    },
+    true,
+  );
+  function switched(v) {
+    const s = switching;
+    if (!s) return true;
+    const key = route();
+    if (key !== s.source && key !== s.key) {
+      stopSwitch();
+      return true;
+    }
+    if (key !== s.key || !v) return false;
+    if (
+      v === s.video &&
+      s.loaded !== v &&
+      v.currentSrc === s.src &&
+      v.srcObject === s.stream
+    )
+      return false;
+    stopSwitch();
+    return true;
+  }
+  function control(x, isPart) {
     const [b, p] = x.key.split(":");
-    const url = "https://www.bilibili.com/video/" + b + "/?p=" + p;
     const all = nodes();
     let node = all.find((n) =>
-      isPart ? x.cid && x.cid === n.dataset.key : n.dataset.key === b,
+      isPart
+        ? x.cid && x.cid === n.dataset.key
+        : p === "1" && n.dataset.key === b,
     );
     if (!node)
-      node = all.find(
-        (n) =>
-          n.querySelector("a[href]") &&
-          route(n.querySelector("a[href]").href) === x.key,
-      );
+      node = all.find((n) => {
+        const link = n.querySelector("a[href]");
+        return link && route(link.href) === x.key;
+      });
     if (!node && isPart) {
       const row = all.filter((n) => n.closest(".multip,#multi_page"))[+p - 1];
-      if (row && caption(row) === x.title) node = row;
+      if (row && x.title && caption(row) === x.title) node = row;
     }
+    // Limit link matching to the player's own lists and related videos.
+    // Never click arbitrary links in comments, ads or descriptions.
+    if (!node)
+      node = [
+        ...document.querySelectorAll(
+          ".bpx-player-ctrl-playlist a[href],.watch-later-list a[href]," +
+            ".video-pod__list a[href],#reco_list .video-page-card-small a[href]",
+        ),
+      ].find((a) => route(a.href) === x.key);
     const el =
       node?.querySelector(
         ".single-p .simple-base-item,.normal-base-item,.clickitem,a[href]",
       ) || node;
-    if (!el || el.closest('a[target="_blank"]')) {
-      location.assign(url);
-      return;
-    }
+    if (!el) return;
     const anchor = el.closest("a[href]");
-    if (anchor && route(anchor.href) !== x.key) {
+    if (
+      anchor &&
+      (route(anchor.href) !== x.key ||
+        (anchor.target && anchor.target !== "_self") ||
+        anchor.hasAttribute("download"))
+    )
+      return;
+    return el;
+  }
+  function navigate(x, isPart, source, video) {
+    if (
+      route() !== source ||
+      x.key === source ||
+      !/^BV[A-Za-z0-9]{10}:[1-9][0-9]{0,4}$/.test(x.key)
+    )
+      return;
+    stopSwitch();
+    const [b, p] = x.key.split(":");
+    const url = "https://www.bilibili.com/video/" + b + "/?p=" + p;
+    const player =
+      video ||
+      (() =>
+        document.querySelector(".bpx-player-container video") ||
+        document.querySelector("video"));
+    const v = player();
+    const s = {
+      source,
+      key: x.key,
+      video: v,
+      src: v?.currentSrc,
+      stream: v?.srcObject,
+    };
+    switching = s;
+    const fallback = () => {
+      if (s !== switching || switched(player())) return;
+      stopSwitch();
       location.assign(url);
+    };
+    const el = control(x, isPart);
+    try {
+      if (el) {
+        // Let the page's handler run, but don't let an ordinary anchor
+        // silently cause a second, full-page navigation after an SPA switch.
+        const anchor = el.closest("a[href]");
+        const cancel = (e) => {
+          if (anchor.contains(e.target)) e.preventDefault();
+        };
+        if (anchor) window.addEventListener("click", cancel);
+        try {
+          el.click();
+        } finally {
+          if (anchor) window.removeEventListener("click", cancel);
+        }
+      } else if (
+        !source ||
+        document.dispatchEvent(
+          new CustomEvent("yao:switch-video", {
+            detail: x.key,
+            cancelable: true,
+          }),
+        )
+      ) {
+        fallback();
+        return;
+      }
+    } catch {
+      fallback();
       return;
     }
-    el.click();
-    clearTimeout(switchTimer);
-    switchTimer = setTimeout(() => {
-      if (route() === source) location.assign(url);
-    }, 1850);
+    if (s === switching) s.timer = setTimeout(fallback, 4500);
   }
   function pick(item, source, full) {
     if (!cache || cache.source !== source || route() !== source)
@@ -286,6 +396,7 @@
   }
   function state(v) {
     const m = route();
+    const settled = switched(v);
     if (m !== lastMedia) {
       since = performance.now();
       lastMedia = m;
@@ -300,17 +411,24 @@
       ListCap: true,
       Media: m,
       PartTitle: sub?.title || (active ? caption(active) : ""),
-      Ready: v.readyState >= 1 && performance.now() - since >= 700,
+      Ready: settled && v.readyState >= 1 && performance.now() - since >= 700,
     };
   }
-  // Preserve the in-page player when an episode is already present in the DOM.
-  function advance(key, source) {
+  function advance(key, source, video) {
     if (route() !== source || key === source) return;
     const part = key.split(":")[0] === source.split(":")[0];
-    const item = (part ? cache?.parts : cache?.season)?.find(
+    let item = (part ? cache?.parts : cache?.season)?.find(
       (x) => x.key === key,
-    ) || { key };
-    navigate(item, part, source);
+    );
+    if (part && !item) {
+      // A queue jump need not have opened the title sheet first.
+      const data = pageData(key.split(":")[0]);
+      const row =
+        Array.isArray(data?.pages) &&
+        data.pages.find((p) => Number(p?.page) === +key.split(":")[1]);
+      if (row) item = { key, cid: txt(row.cid), title: txt(row.part) };
+    }
+    navigate(item || { key }, part, source, video);
   }
   globalThis.yaoPlaylist = { media: route, list, pick, step, state, advance };
 })();

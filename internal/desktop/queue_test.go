@@ -68,7 +68,7 @@ func TestControllerSteps(t *testing.T) {
 		t.Fatal("unrelated episode selected", w.Body)
 	}
 	drive("next", B, true)
-	if len(s.Items) != 2 || len(s.Previous) != 0 || s.busy() {
+	if len(s.Items) != 2 || s.Home.Key != "" || s.busy() {
 		t.Fatal("invalid reply consumed item")
 	}
 	drive("next", B, false)
@@ -113,10 +113,10 @@ func TestQueueRevocationAndReset(t *testing.T) {
 	if h.result("client", p, "", json.RawMessage(`{"opened":"BV0000000002:1"}`)).Error == "" {
 		t.Fatal("ack after revocation")
 	}
-	s.Previous = []videoItem{{Key: st.Media, Origin: "queue", owner: k}}
+	s.Home = videoItem{Key: st.Media, Origin: "queue", owner: k}
 	s.Now = target
 	h.pump(&agent{}, st)
-	if s.Now.Key != "" || len(s.Previous) != 0 {
+	if s.Now.Key != "" || s.Home.Key != "" {
 		t.Fatal("manual PC navigation should restore native controls")
 	}
 }

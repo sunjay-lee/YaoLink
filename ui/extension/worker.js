@@ -209,7 +209,7 @@ async function loop() {
       const r = await fetch("http://127.0.0.1:39821/bridge", {
         method: "POST",
         headers: { "Content-Type": "application/json", "X-Yao": "1" },
-        body: JSON.stringify({ client, tabs, version: "3.1.0", ...ack }),
+        body: JSON.stringify({ client, tabs, version: "3.1.1", ...ack }),
         signal: AbortSignal.timeout(4500),
         redirect: "error",
         credentials: "omit",

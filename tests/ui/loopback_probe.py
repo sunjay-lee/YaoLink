@@ -1,4 +1,4 @@
-"""Offline Chromium integration for YaoLink 3.1.0; uses loopback and an empty temporary profile only."""
+"""Offline Chromium integration for YaoLink 3.1.1; uses loopback and an empty temporary profile only."""
 import os,sys,subprocess,tempfile,json,urllib.request,time,socket
 from pathlib import Path
 from playwright.sync_api import sync_playwright

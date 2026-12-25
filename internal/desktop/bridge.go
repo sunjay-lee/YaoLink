@@ -177,7 +177,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 				if c.Action == "pick" || c.Action == "playlist" {
 					if s.Site != "哔哩哔哩" || !s.ListCap {
 						h.Unlock()
-						bad(w, 409, "请重新导出并加载 3.1.0 扩展，再刷新 B 站视频页")
+						bad(w, 409, "请重新导出并加载 3.1.1 扩展，再刷新 B 站视频页")
 						return
 					}
 				}
@@ -188,7 +188,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 				}
 				if c.Action == "fullscreen" && !s.CanFull {
 					h.Unlock()
-					bad(w, 409, "请重新导出并加载 3.1.0 扩展，然后刷新视频页")
+					bad(w, 409, "请重新导出并加载 3.1.1 扩展，然后刷新视频页")
 					return
 				}
 				current = s
@@ -229,12 +229,12 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 	} else if extra[c.Action] {
 		if current.Site != "哔哩哔哩" || !current.LibraryCap || (current.Media != "" && !mediaKey.MatchString(current.Media)) {
 			h.Unlock()
-			bad(w, 409, "请在管理页导出 3.1.0 扩展，并在浏览器重新加载")
+			bad(w, 409, "请在管理页导出 3.1.1 扩展，并在浏览器重新加载")
 			return
 		}
-		if (c.Action == "updates" || c.Action == "watchQueue" || c.Action == "addLater" || groupAction(c.Action)) && (a.Version != "3.1.0" || !current.FeedCap) {
+		if (c.Action == "updates" || c.Action == "later" && h.Options.allowed("watchQueue") || c.Action == "watchQueue" || c.Action == "addLater" || groupAction(c.Action)) && (a.Version != "3.1.1" || !current.FeedCap) {
 			h.Unlock()
-			bad(w, 409, "请在电脑上重新加载 3.1.0 扩展，并刷新 B 站页面")
+			bad(w, 409, "请在电脑上重新加载 3.1.1 扩展，并刷新 B 站页面")
 			return
 		}
 		if (c.Action == "search" || c.Action == "recommend") && !current.ExploreCap {
@@ -244,7 +244,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		}
 		if (c.Action == "popular" || c.Action == "ranking" || c.Action == "history") && !current.FeedCap {
 			h.Unlock()
-			bad(w, 409, "请重新导出并加载 3.1.0 扩展，再刷新 B 站视频页")
+			bad(w, 409, "请重新导出并加载 3.1.1 扩展，再刷新 B 站视频页")
 			return
 		}
 		var done bool

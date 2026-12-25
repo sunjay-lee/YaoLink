@@ -39,7 +39,7 @@ def test(b):
       episodes.forEach((ep,i)=>{
         const e=document.createElement("div");e.className="video-pod__item";e.dataset.key=ep.bvid;
         e.onclick=()=>{history.pushState(null,"","/video/"+ep.bvid+"/");window.changes.push(i+1);
-          video.currentTime=0;video.play()};
+          video.load();video.play()};
         group.append(e);
       });
       document.body.append(group);video.currentTime=12;

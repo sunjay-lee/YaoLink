@@ -33,7 +33,8 @@ let viewing = ""; // Browsing does not change the active transport or the defaul
 let collectionContext = null,
   selection = null,
   tempPick = null;
-let folded = new Set();
+let folded = new Set(),
+  playedOnly = false;
 function accountTarget() {
   return allowedLib("watchQueue") && destination === "account";
 }
@@ -293,7 +294,7 @@ function navigate(page) {
         ? "此页功能未开放。请在电脑「媒体设置」的「内容来源」中勾选所需项目。"
         : "" +
             (!extensionOnline
-              ? "尚未连接浏览器扩展。请保持电脑浏览器运行，并在「媒体设置」导出、重新加载 3.1.0 扩展。"
+              ? "尚未连接浏览器扩展。请保持电脑浏览器运行，并在「媒体设置」导出、重新加载 3.1.1 扩展。"
               : !features.Standby
                 ? "电脑已关闭「无视频时允许手机点播」。请开启该项，或选择已接入的 B 站播放器。"
                 : "浏览器已连接，但扩展未报告浏览能力。请在电脑管理页检查版本，重新加载扩展并刷新已有的 B 站页面。") +
@@ -305,11 +306,11 @@ function navigate(page) {
   if (page === "queue") {
     $("queueControls").hidden = false;
     $("queueSources").hidden = !allowedLib("watchQueue");
-    const active = source()?.QueueActive ? source().QueueMode : destination;
+    const active = source()?.QueueActive
+      ? source().QueueMode
+      : viewing || destination;
     loadLib(
-      allowedLib("watchQueue") && (viewing || active) === "account"
-        ? "watchQueue"
-        : "queue",
+      allowedLib("watchQueue") && active === "account" ? "watchQueue" : "queue",
     );
     return;
   }
@@ -466,7 +467,7 @@ function draw() {
       "queueStatus",
       (q.QueueActive ? "队列播放" : "播放队列") +
         " · 待播 " +
-        (q.Count || 0) +
+        (q.QueuePending ?? q.Count ?? 0) +
         " 条  ›",
     );
   if (
@@ -673,7 +674,10 @@ async function poll() {
 // Only fall back to a waiting Bilibili tab if no player is selected.
 function queueTarget() {
   const t = selected ? current() : source();
-  return features.Queue && t?.LibraryCap && (t.QueueActive || t.Count)
+  return features.Queue &&
+    t?.LibraryCap &&
+    !t.QueuePaused &&
+    (t.QueueActive || t.Count)
     ? t
     : null;
 }
@@ -1364,7 +1368,8 @@ function flipPage(dir) {
 $("prevPage").onclick = () => flipPage(-1);
 $("nextPage").onclick = () => flipPage(1);
 $("clearQ").onclick = async () => {
-  if (!confirm("清空临时队列的待播项和回退记录？不会改动稍后再看。")) return;
+  if (!confirm("清空临时队列和本次已播记录？不会中断当前视频或改动稍后再看。"))
+    return;
   await queueAction("clear");
 };
 function cancelChoice() {
@@ -1395,6 +1400,7 @@ function withOptions(row, r, origin) {
     quick.dataset.origin = origin;
     applyDestination(quick, accountTarget());
     bindPlus(quick, async (account) => {
+      if (origin === "later" && lib?.failed) return toast("请先刷新稍后再看");
       if (account && origin === "later") {
         showStatus("已在稍后再看中");
         return;
@@ -1412,7 +1418,8 @@ function withOptions(row, r, origin) {
   return wrap;
 }
 function optionsFor(r, origin) {
-  if (lib?.failed && queuePage(origin)) return toast("请先刷新队列");
+  if (lib?.failed && (queuePage(origin) || origin === "later"))
+    return toast("请先刷新列表");
   if (lib) lib.chosen = true;
   $("choice").hidden = false;
   $("paging").hidden = true;
@@ -1437,8 +1444,10 @@ function optionsFor(r, origin) {
   if (features.Lists && origin !== "playlist" && allowedLib("queue"))
     add("查看合集 / 分 P", () => openList({ id: lib.id, row: r, origin }));
   if (origin === "queue") {
-    add("下移", () => queueAction("moveDown", r, origin));
-    add("上移", () => queueAction("moveUp", r, origin));
+    if (!playedOnly) {
+      add("下移", () => queueAction("moveDown", r, origin));
+      add("上移", () => queueAction("moveUp", r, origin));
+    }
     add("移除", () => queueAction("removeItem", r, origin));
     if (features.LaterWrite && allowedLib("watchQueue"))
       add("加入稍后再看", () => queueAction("addLater", r, origin));
@@ -1459,7 +1468,10 @@ function optionsFor(r, origin) {
 }
 async function playCard(r, origin, action) {
   if (selecting || !lib?.id || !allowedLib(origin)) return;
-  if (queuePage(origin) && lib.failed) return toast("列表尚未核对，请先刷新");
+  const watch =
+    origin === "watchQueue" || (origin === "later" && allowedLib("watchQueue"));
+  if ((watch || queuePage(origin)) && lib.failed)
+    return toast("列表尚未核对，请先刷新");
   const id = lib.id;
   if (moving[id]) {
     toast("正在打开视频，请稍候");
@@ -1473,7 +1485,7 @@ async function playCard(r, origin, action) {
         ID: id,
         Action:
           action ||
-          (origin === "watchQueue"
+          (watch
             ? "playWatch"
             : origin === "queue"
               ? "playQueued"
@@ -1488,9 +1500,9 @@ async function playCard(r, origin, action) {
       key,
     );
     if (key) {
-      if (queuePage(origin)) {
-        viewing = origin === "watchQueue" ? "account" : "temp";
-        followPlayback(origin === "watchQueue");
+      if (watch || origin === "queue") {
+        viewing = watch ? "account" : "temp";
+        followPlayback(watch);
       }
       selected = id;
       preferred = id;
@@ -1555,7 +1567,10 @@ async function loadLib(type, page = 1, folder = null, command = type) {
   if (!allowedLib(type) || !source() || route === "control") return;
   const sameWatch =
     queuePage(type) && lib?.type === type && lib.id === source().ID;
-  if (!sameWatch) folded.clear();
+  if (!sameWatch) {
+    folded.clear();
+    playedOnly = false;
+  }
   if (tempPick) {
     tempPick = null;
     $("removeTools").hidden = true;
@@ -1566,6 +1581,8 @@ async function loadLib(type, page = 1, folder = null, command = type) {
   startFeed(type);
   if (queuePage(type)) {
     markSource(type === "watchQueue");
+    $("tempFilters").hidden = true;
+    $("queueActions").hidden = false;
     $("manageQ").hidden = true;
     $("playAll").disabled = true;
     $("useAccount").disabled = $("useLocal").disabled = true;
@@ -1747,10 +1764,19 @@ function renderLibrary(d) {
                 ? "共 " + d.total + " 条"
                 : "",
   );
-  $("clearQ").hidden = type !== "queue" || (!rows.length && !d.active);
+  if (!rows.some((r) => r.played)) playedOnly = false;
+  $("clearQ").hidden =
+    type !== "queue" || playedOnly || (!rows.length && !d.active);
   if (queuePage(type)) {
     const account = type === "watchQueue";
-    $("manageQ").hidden = account || !rows.length || !!tempPick;
+    const played = account ? 0 : rows.filter((r) => r.played).length;
+    $("tempFilters").hidden = !played || !!tempPick;
+    text("allTemp", "全部 " + rows.length);
+    text("playedTemp", "本次已播 " + played);
+    $("allTemp").setAttribute("aria-pressed", String(!playedOnly));
+    $("playedTemp").setAttribute("aria-pressed", String(playedOnly));
+    $("manageQ").hidden = account || playedOnly || !rows.length || !!tempPick;
+    $("queueActions").hidden = playedOnly;
     $("playAll").disabled = !rows.length || !features.Auto || !!tempPick;
     $("clearQ").hidden ||= !!tempPick;
     $("removeTools").hidden = !tempPick;
@@ -1774,8 +1800,12 @@ function renderLibrary(d) {
           : features.LaterWrite
             ? "按账号顺序播放，播完保留。刷新可同步变动。"
             : "只读 · 可在电脑「队列与播放器」开启添加权限。"
-        : "临时队列仅在当前连接中保留，不修改 B 站账号。",
+        : playedOnly
+          ? "仅记录本次队列。" +
+            (features.Auto ? "回看时按原队列顺序接播。" : "")
+          : "播过的条目会保留，点按可回看。清空或会话结束后移除。",
     );
+    if (playedOnly) text("libInfo", played + " 条 · 按最近播放排序");
     if (account)
       text(
         "libInfo",
@@ -1792,6 +1822,13 @@ function renderLibrary(d) {
             : ""),
       );
   }
+  if (type === "later" && allowedLib("watchQueue"))
+    text(
+      "libInfo",
+      features.Auto
+        ? "点播后按稍后再看顺序接播"
+        : "上、下一条按稍后再看顺序切换",
+    );
   if (type === "updates") text("libInfo", "关注动态 · 最新视频");
   if (type === "recommend")
     text("libInfo", "首页推荐 · " + rows.length + " 条");
@@ -1838,7 +1875,7 @@ function renderLibrary(d) {
   lib.display = displayRows;
   if (tempPick) paintRemove();
   displayRows.forEach((r, i) => {
-    if (type === "queue" && r.group && !tempPick) {
+    if (type === "queue" && r.group && !tempPick && !playedOnly) {
       if (displayRows[i - 1]?.group !== r.group)
         box.append(groupHeader(r, rows));
       if (folded.has(r.group)) return;
@@ -1876,8 +1913,14 @@ function renderLibrary(d) {
         "small",
         "",
         type === "queue"
-          ? (i || page > 1 ? "待播 " + ((page - 1) * 20 + i + 1) : "下一条") +
-              (r.author ? " · " + r.author : "")
+          ? [
+              r.key === d.current ? "当前" : r.played ? "已播" : "",
+              r.key === d.next ? "下一条" : "",
+              "第 " + (rows.indexOf(r) + 1) + " 条",
+              r.author,
+            ]
+              .filter(Boolean)
+              .join(" · ")
           : r.author || "哔哩哔哩",
       ),
     );
@@ -1911,7 +1954,15 @@ function renderLibrary(d) {
       });
       meta.append(el("small", "dateMeta", dateLabel(r.published) + " " + hour));
     }
-    if (r.key === current()?.Media) b.setAttribute("aria-current", "true");
+    const activeKey =
+      type === "queue"
+        ? d.current
+        : type === "watchQueue"
+          ? d.active
+            ? source()?.Media
+            : ""
+          : source()?.Media;
+    if (r.key === activeKey) b.setAttribute("aria-current", "true");
     b.append(pic, meta);
     if (type === "queue" && tempPick) {
       selectButton(b, r, tempPick, paintRemove);
@@ -1930,11 +1981,7 @@ function renderLibrary(d) {
       type === "watchQueue"
         ? "稍后再看暂无可播放的视频。"
         : type === "queue"
-          ? d.active
-            ? (d.previous
-                ? "已到队列末尾，可用遥控器返回上一条。"
-                : "已到队列末尾。") + "继续添加视频，或清空以恢复网页切集。"
-            : "队列为空。在收藏夹、稍后再看或分集列表中点「＋」添加视频。"
+          ? "队列为空。在收藏夹、稍后再看或分集列表中点「＋」添加视频。"
           : type === "updates"
             ? d.more
               ? "这页没有可播放的普通视频，可继续翻页。"
@@ -2014,7 +2061,22 @@ function selectButton(b, r, set, on) {
     on();
   };
 }
+function filterTemp(played) {
+  if (lib?.type !== "queue" || !lib.data || lib.busy || tempPick || selecting)
+    return;
+  playedOnly = played;
+  const index = played
+    ? 0
+    : queueRows(lib.rows).findIndex((r) => r.key === lib.data.current);
+  lib.page = Math.floor(Math.max(0, index) / 20) + 1;
+  renderLibrary(lib.data);
+  window.scrollTo(0, 0);
+}
+$("allTemp").onclick = () => filterTemp(false);
+$("playedTemp").onclick = () => filterTemp(true);
 function queueRows(rows) {
+  if (playedOnly)
+    return rows.filter((r) => r.played).sort((a, b) => b.played - a.played);
   if (!folded.size || tempPick) return rows;
   const seen = new Set();
   return rows.filter((r) => {
@@ -2046,7 +2108,7 @@ function groupHeader(row, rows) {
       rows: items,
       revision: lib.revision,
       drop: true,
-      scope: "只移除这次成组加入的待播项，保留单独加入的同名视频。",
+      scope: "移除这一批的所有条目，含已播项。单独加入的同名视频会保留。",
     });
   section.append(toggle, remove);
   return section;
@@ -2082,7 +2144,7 @@ $("removeSel").onclick = () =>
     rows: lib.rows.filter((r) => tempPick.has(r.key)),
     revision: lib.revision,
     drop: true,
-    scope: "只移除勾选的待播项，不影响正在播放的视频。",
+    scope: "只移除勾选的条目及其已播记录，当前视频继续播放。",
   });
 bindPlus($("groupPlus"), (account) => startCollection(false, account));
 $("plusSel").onclick = () => startCollection(false, accountTarget());
@@ -2120,7 +2182,7 @@ async function startCollection(drop, account) {
       drop,
       request,
       scope:
-        "按合集匹配待播项，含此前单独加入的同一集。当前播放和 B 站账号不受影响。",
+        "按合集匹配全部条目，含已播和单独加入的同一集。当前播放和 B 站账号不受影响。",
     });
   const before = requestID;
   selecting = true;
@@ -2273,7 +2335,9 @@ async function review({
       );
     text(
       "checkTitle",
-      (drop ? "移除 " : "加入 ") + n + (account ? " 个稿件？" : " 个待播项？"),
+      (drop ? "移除 " : "加入 ") +
+        n +
+        (account ? " 个稿件？" : " 个队列条目？"),
     );
     const list = document.createDocumentFragment();
     for (const row of rows) {

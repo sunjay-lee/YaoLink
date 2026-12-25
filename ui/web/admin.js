@@ -167,7 +167,7 @@ function render(d) {
   $("status").textContent = d.ip ? "已开启局域网连接" : "尚未开启";
   $("status").classList.toggle("on", !!d.ip);
   $("linked").textContent = d.ready
-    ? "3.1.0 · 已连接"
+    ? "3.1.1 · 已连接"
     : d.online
       ? "请更新扩展"
       : "未连接";
@@ -178,8 +178,8 @@ function render(d) {
         ? "扩展已就绪 · 可从手机直接点播"
         : "扩展已就绪 · 等待视频页面"
     : d.online
-      ? "检测到旧版扩展，请重新导出并加载 3.1.0。"
-      : "浏览器尚未连接。使用 B 站控制前，请安装或启用 3.1.0 扩展。";
+      ? "检测到旧版扩展，请重新导出并加载 3.1.1。"
+      : "浏览器尚未连接。使用 B 站控制前，请安装或启用 3.1.1 扩展。";
   $("linked").classList.toggle("on", d.ready);
   $("autoLAN").checked = d.auto;
   $("autoLAN").disabled = !d.auto && (!d.ip || !d.canAuto);

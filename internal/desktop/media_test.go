@@ -110,8 +110,8 @@ func TestEndAndRestore(t *testing.T) {
 	}
 	st.Ready = true
 	h.pump(a, st)
-	if len(s.Items) != 0 {
-		t.Fatal("ready not committed")
+	if len(s.Items) != 1 || s.Now.Key != next || s.Items[0].Played != 0 {
+		t.Fatal("paused row must be retained without a played marker")
 	}
 	if expect("play").Cmd.Source != next {
 		t.Fatal("target")
