@@ -2,7 +2,7 @@
 
 # YaoLink 3.1.0
 
-在同一个局域网里，用手机挑选 B 站视频、控制电脑播放、互传文件和分享剪贴板。电脑运行 Windows 独立程序，手机可使用 Android App 或浏览器，两者也可以同时连接。
+起因只是大冬天的，想窝在床上刷B站，手机又看着不爽，于是就有了YaoLink。在同一个局域网里，用手机挑选 B 站视频、控制电脑播放、互传文件和分享剪贴板。电脑运行 Windows 独立程序，手机可使用 Android App 或浏览器，两者也可以同时连接。
 
 [使用手册](docs/USAGE.md) · [版本更新](CHANGELOG.md) · [源码导航](#源码导航) · [构建与测试](docs/BUILD.md) · [测试报告](docs/TEST-3.1.0.md) · [安全说明](SECURITY.md) · [兼容性](docs/COMPATIBILITY.md)
 
