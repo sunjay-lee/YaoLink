@@ -3,6 +3,7 @@ const assert=require('node:assert/strict')
 global.location=new URL("https://www.bilibili.com/video/BV0000000001/")
 let output
 global.fetch=async(url,opts)=>{
+  if(String(url).endsWith("/nav")) return {ok:true,json:async()=>({code:0,data:{isLogin:true,mid:42}})};
   assert.equal(opts.method,"GET")
   assert.equal(opts.credentials,"include")
   return {ok:true,json:async()=>({code:0,data:output})}

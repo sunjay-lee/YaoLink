@@ -3,7 +3,7 @@
 const nativeWorker = typeof importScripts === "function";
 if (nativeWorker) importScripts("account.js");
 let slot = null;
-const catalog = new Set([
+const browseActions = new Set([
   "search",
   "recommend",
   "popular",
@@ -11,11 +11,14 @@ const catalog = new Set([
   "updates",
   "folders",
   "favorites",
+  "history",
+]);
+const catalog = new Set([
+  ...browseActions,
   "later",
   "watchQueue",
   "reviewWatch",
   "findSeries",
-  "history",
 ]);
 function address(key) {
   const match = /^(BV[A-Za-z0-9]{10}):([1-9][0-9]{0,4})$/.exec(key);
@@ -63,9 +66,9 @@ async function addFromStandby(cmd) {
         }
       },
     });
-    return r?.result || { error: "请刷新稍后再看，确认操作结果" };
+    return r?.result || { error: "结果尚未确认，请稍后查看列表，勿重复提交" };
   } catch {
-    return { error: "未确认操作结果，请检查扩展权限并刷新稍后再看" };
+    return { error: "结果尚未确认，请稍后查看列表，勿重复提交" };
   } finally {
     if (created) {
       const now = await chrome.tabs.get(created.id).catch(() => null);
@@ -90,7 +93,9 @@ async function standby(cmd) {
   if (cmd.Action !== "jump" || cmd.Source)
     return { error: "请等待目标视频加载后重试" };
   const tab = await chrome.tabs.create({
-    url: address(cmd.Item),
+    url: cmd.NativeWatch
+      ? await globalThis.yaoAccount.watchAddress(cmd.Item, cmd.WatchOID)
+      : address(cmd.Item),
     active: true,
   });
   slot = tab.id;
@@ -100,6 +105,9 @@ async function standby(cmd) {
 }
 let client = crypto.randomUUID().replaceAll("-", "").slice(0, 24);
 const active = new Set();
+// Only send IDs for previously registered media tabs, never unrelated tabs.
+// The standby player uses a logical slot that survives closing its video.
+const closed = new Set();
 let running = false;
 chrome.runtime.onMessage.addListener((m, sender) => {
   if (m === "ready" && sender.tab && sender.frameId === 0) {
@@ -108,7 +116,7 @@ chrome.runtime.onMessage.addListener((m, sender) => {
   }
 });
 chrome.tabs.onRemoved.addListener((id) => {
-  active.delete(id);
+  if (active.delete(id) && id !== slot) closed.add(id);
   if (id === slot) {
     slot = null;
     chrome.storage.session.remove("slot").catch(() => {});
@@ -132,22 +140,9 @@ async function ask(id, action) {
     sleep(
       ["addLater", "dropLater"].includes(action.Action)
         ? 6700
-        : [
-              "folders",
-              "favorites",
-              "later",
-              "watchQueue",
-              "reviewWatch",
-              "findSeries",
-              "history",
-              "recommend",
-              "search",
-              "popular",
-              "ranking",
-              "updates",
-            ].includes(action.Action)
+        : catalog.has(action.Action)
           ? 5900
-          : ["playlist", "prev", "next"].includes(action.Action)
+          : ["playlist", "prev", "next", "jump"].includes(action.Action)
             ? 2550
             : action.Action === "confirmFull"
               ? 1600
@@ -156,6 +151,65 @@ async function ask(id, action) {
       throw Error("timeout");
     }),
   ]);
+}
+async function postBridge(payload, timeout = 4500) {
+  return fetch("http://127.0.0.1:39821/bridge", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "X-Yao": "1" },
+    body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(timeout),
+    redirect: "error",
+    credentials: "omit",
+  });
+}
+// Only feeds opt into detached replies. Older bridges would dequeue a new
+// command on an acknowledgement, so the desktop must explicitly opt in.
+const busyFeeds = new Set();
+let waitingFeed = null;
+function feedReply(job, result) {
+  return postBridge({
+    client: job.client,
+    resultOnly: true,
+    key: job.key,
+    data: result?.data,
+    error: result?.error || (result?.data ? "" : "未能读取列表，请稍后再试"),
+  }).catch(() => {}); // Never replay a lost acknowledgement or stall controls.
+}
+async function readFeed(job) {
+  const { lane, cold, id, cmd } = job;
+  busyFeeds.add(lane);
+  let result;
+  try {
+    if (cold) result = await standby(cmd);
+    else if (active.has(id)) result = await ask(id, cmd);
+  } catch {
+    // Navigation can close the message port before a read returns.
+  }
+  await feedReply(job, result);
+  busyFeeds.delete(lane);
+  if (waitingFeed && !busyFeeds.has(waitingFeed.lane)) {
+    const next = waitingFeed;
+    waitingFeed = null;
+    void readFeed(next);
+  }
+}
+function browse(client, key, cmd, id, cold) {
+  // Two independent feeds may overlap. Keep a single writer for each cache,
+  // especially the shared folder allowlist used by folders and favorites.
+  const lane = cmd.Action === "favorites" ? "folders" : cmd.Action;
+  const job = { client, key, cmd, id, cold, lane };
+  if (busyFeeds.size < 2 && !busyFeeds.has(lane)) {
+    void readFeed(job);
+    return;
+  }
+  // One short slot absorbs rapid tab changes within the bridge reply budget.
+  if (waitingFeed) void feedReply(waitingFeed, { error: "列表请求已被替换" });
+  waitingFeed = job;
+  setTimeout(() => {
+    if (waitingFeed !== job) return;
+    waitingFeed = null;
+    void feedReply(job, { error: "列表加载繁忙，请稍后再试" });
+  }, 350);
 }
 async function wake() {
   if (running) return;
@@ -206,33 +260,31 @@ async function loop() {
           FeedCap: true,
           ExploreCap: true,
         });
-      const r = await fetch("http://127.0.0.1:39821/bridge", {
-        method: "POST",
-        headers: { "Content-Type": "application/json", "X-Yao": "1" },
-        body: JSON.stringify({ client, tabs, version: "3.1.0", ...ack }),
-        signal: AbortSignal.timeout(4500),
-        redirect: "error",
-        credentials: "omit",
+      const removed = [...closed].slice(0, 100);
+      const r = await postBridge({
+        client,
+        tabs,
+        version: "3.1.5",
+        ...ack,
+        ...(removed.length ? { closed: removed } : {}),
       });
       if (!r.ok) throw Error("本机管理端不可用");
-      const { cmd, key } = await r.json();
+      const { cmd, key, resultOnly } = await r.json();
+      for (const id of removed) closed.delete(id);
       ack = {};
       if (cmd) {
         const id = cmd.ID === "bili" ? slot : Number(cmd.ID);
         try {
           const cold = cmd.ID === "bili" && empty;
           if (!cold && !active.has(id)) throw Error();
+          if (resultOnly === true && browseActions.has(cmd.Action)) {
+            browse(client, key, cmd, id, cold);
+            continue;
+          }
           let result = cold ? await standby(cmd) : await ask(id, cmd);
           if (cmd.Action === "fullscreen" && cmd.Value === 1 && result?.ready) {
             try {
-              const response = await fetch("http://127.0.0.1:39821/bridge", {
-                method: "POST",
-                headers: { "Content-Type": "application/json", "X-Yao": "1" },
-                body: JSON.stringify({ client, trigger: key }),
-                signal: AbortSignal.timeout(900),
-                redirect: "error",
-                credentials: "omit",
-              });
+              const response = await postBridge({ client, trigger: key }, 900);
               if (!response.ok) throw Error();
               const status = await response.json();
               if (status.error) {
@@ -251,7 +303,7 @@ async function loop() {
           ack = {
             key,
             error: ["addLater", "dropLater"].includes(cmd.Action)
-              ? "操作结果未知，请先刷新稍后再看"
+              ? "结果尚未确认，请稍后查看列表，勿重复提交"
               : "标签页未响应，请刷新电脑上的视频页",
           };
         }

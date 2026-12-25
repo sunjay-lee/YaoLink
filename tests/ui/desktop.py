@@ -34,7 +34,7 @@ with tempfile.TemporaryDirectory() as tmp, sync_playwright() as pw:
                 pc.click("[data-panel=media]")
                 pc.click("#proSet")
                 pc.wait_for_selector("#allowLater:checked",state="attached")
-                pc.get_by_role("button",name="队列与播放器").click()
+                pc.get_by_role("button",name="播放与稍后再看").click()
                 pc.wait_for_selector("#allowLaterWrite:enabled")
                 assert not pc.is_checked("#allowLaterWrite") and pc.is_checked("#allowSeries")
                 pc.check("#allowLaterWrite")

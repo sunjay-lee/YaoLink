@@ -17,7 +17,7 @@ respond=(path,body)=>{
     if(path==="storage/dir")return "D:/YaoLink";
     const data=respondBase(path,body);
     if(path==="status"||path==="state"){
-        data.features.LaterDelete=false;
+        data.features.ManageLater=false;
         data.features.LaterWrite=false;
     }
     if(path==="state")data.shutdown={phase:"",host:"客厅电脑"};
@@ -52,9 +52,9 @@ with sync_playwright() as pw:
     p=page_for(desktop=True)
     p.set_viewport_size({"width":1272,"height":832})
     p.click("[data-panel=media]")
-    p.get_by_role("button",name="队列与播放器").click()
-    p.wait_for_selector("#allowLaterDelete")
-    assert not p.is_checked("#allowLaterDelete")
+    p.get_by_role("button",name="播放与稍后再看").click()
+    p.wait_for_selector("#allowManageLater")
+    assert not p.is_checked("#allowManageLater")
     assert not p.is_visible("#qr")
     p.evaluate("scrollTo(0,0)")
     p.wait_for_timeout(250)

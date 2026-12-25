@@ -16,7 +16,7 @@ window.calls = [];
 window.failing = false;
 window.enabled = false;
 const features = Object.fromEntries(
-  "Files Clipboard Advanced Standby Favorites Lists Series Search Recommend Popular Ranking Queue Fullscreen Volume Seek Rate PrevNext Danmu Auto Covers History System Later Updates LaterDelete LaterWrite".split(' ').map(k=>[k,true]));
+  "Files Clipboard Advanced Standby Favorites Lists Series Search Recommend Popular Ranking Fullscreen Volume Seek Rate PrevNext Danmu Covers History System Later Updates ManageLater LaterWrite".split(' ').map(k=>[k,true]));
 const items = Array.from({length:20}, (_, i)=>({
   key:"BV"+String(i+2).padStart(10,"0")+":1", seconds:369+i*99,
   title:["沿着山脊，走进冬日的第一场雪","城市漫游 · 入夜的江岸","用长曝光记录星轨","跨过峡谷的列车","一面湖的四季","风从林间穿过","山里的第一杯手冲咖啡","飞鸟与日落"][i%8],
@@ -27,7 +27,7 @@ const items = Array.from({length:20}, (_, i)=>({
 const device = {ID:"c1a51123",Name:"手机",Files:true,Clipboard:true,IP:"192.168.50.23"};
 const tab = window.tab = {ID:"demo/1", Site:"哔哩哔哩", Media:"BV0000000001:1", Title:"山野漫游 · 雪中的森林",
   Paused:false, Duration:2106,Time:772,Volume:.62,Rate:1,Ready:true,CanFull:true,ListCap:true,
-  LibraryCap:true,ExploreCap:true,FeedCap:true,Count:3,QueueActive:true,QueuePrev:true,QueueRevision:7};
+  LibraryCap:true,ExploreCap:true,FeedCap:true,Cover:items[1].image,NativeWatch:true,WatchIndex:2,WatchTotal:25,Full:true,QueueRevision:7};
 function respond(path,body) {
   if (path==="status") return {ip:"192.168.50.10",auto:true,port:"39821",canAuto:true,web:true,
     nets:[{IP:"192.168.50.10",Name:"以太网"}],features,ready:true,count:2,
@@ -45,19 +45,15 @@ function respond(path,body) {
       return {rows,more:page<2,next:"a".repeat(32)};
     }
     const bodyObj=JSON.parse(body);
-    if(["playWatch","playQueued"].includes(a)){tab.QueueMode=a==="playWatch"?"account":"temp";tab.Media=bodyObj.Item;return {opened:bodyObj.Item};}
+    if(["playWatch","openItem","pick"].includes(a)){tab.NativeWatch=a==="playWatch";tab.Media=bodyObj.Item;return {opened:bodyObj.Item};}
+    if(a==="fullscreen"){tab.Full=!!bodyObj.Value;return true}
     if(a==="watchQueue" || a==="watchView"){
       tab.WatchKnown=true;
       tab.WatchCount=25;tab.QueueRevision=12;
       return {rows:[...items,...items.slice(0,5).map((x,i)=>({...x,key:"BV00000000"+(24+i)+":1"}))].map(x=>({...x,rank:0})),revision:12,auto:true};
     }
     if(a==="addLater")return {verified:true};
-    if(a==="enqueue")return {count:4};
-    if(a==="useTemp"){tab.QueueMode="temp";tab.Count=3;tab.QueueRevision=7;}
-    if(a==="queue"||a==="useTemp")return {rows:items.slice(0,3),previous:1,active:true,revision:tab.QueueRevision,auto:true};
     if(a==="playlist"||a==="findSeries")return {parts:[],season:[{...items[1],title:tab.Title,key:tab.Media},...items],source:tab.Media,name:"山野漫游 · 旅行影像集"};
-    if(a==="seriesStart"){tab.Count=20;tab.QueueMode="temp";tab.Media=bodyObj.Start;return {opened:bodyObj.Item};}
-
     if(["prev","next"].includes(a))return {opened:"BV0000000002:1"};
     if(failing)throw Error("模拟网络中断");
     return {rows:items,more:true};
@@ -132,15 +128,15 @@ def drag(page, dy, snap=False):
 def test_phone(app):
     p = page_for(app)
     p.click("#biliCard")
-    p.wait_for_selector("#queueStatus")
-    assert p.get_attribute("[data-act=prev]","aria-label")=="队列上一条"
+    p.wait_for_selector("#now")
+    assert p.get_attribute("[data-act=prev]","aria-label")=="稍后再看上一条"
     if app:
         capture(p,"controller")
     for act in ("next","prev"):
         p.click("[data-act="+act+"]")
         p.wait_for_timeout(120)
     assert p.evaluate("calls.slice(-2)")==["next","prev"]
-    p.click("#queueStatus")
+    p.click("#queueBtn")
     assert p.locator("#rows .episode").nth(2).is_visible() or p.wait_for_selector("#rows .episode")
     p.click("#homeBtn")
     p.click("#now")
@@ -148,16 +144,12 @@ def test_phone(app):
     p.click("#refreshList")
     p.wait_for_timeout(120)
     assert p.evaluate("calls.slice(-2)")==["playlist","playlist"]
-    p.wait_for_selector("#seriesButton")
-    assert p.inner_text("#seriesButton")=="从本集连播"
-    p.wait_for_timeout(240)
+    p.wait_for_selector("#groupPlay")
+    assert p.inner_text("#groupPlay")=="播放合集"
     if app:capture(p,"series")
-    p.click("#seriesButton")
-    p.wait_for_selector("#queueStatus:has-text('待播 20')")
-    assert p.evaluate("calls.at(-1)==='seriesStart' && tab.QueueMode==='temp'")
-    p.click("#queueStatus")
-    p.wait_for_selector("#playAll:enabled")
-    assert p.get_attribute('#useLocal','aria-pressed')=='true'
+    p.click("#groupPlay")
+    p.wait_for_selector("#sheet",state="hidden")
+    assert p.evaluate("calls.at(-1)==='openItem' && !tab.NativeWatch")
     p.click("#discoverBtn")
     p.click("#rankBtn")
     p.wait_for_selector("#rows .episode")
@@ -213,49 +205,17 @@ def test_phone(app):
         p.set_viewport_size({"width":width,"height":804})
         assert p.evaluate("document.documentElement.scrollWidth<=innerWidth")
     p.locator(".options").first.click()
-    assert p.get_by_text("加入临时队列",exact=True).is_visible()
-    assert p.get_by_text("查看 UP 主空间",exact=True).count()==0
-    assert p.evaluate("!calls.includes('space')")
-    p.get_by_text("加入临时队列",exact=True).click()
-    p.wait_for_selector("#listStatus:has-text('已加入临时队列')")
-    assert p.evaluate("calls.filter(x=>x==='enqueue').length===1")
-    p.set_viewport_size({"width":390,"height":804})
+    assert p.get_by_text("查看合集 / 分 P",exact=True).is_visible()
+    p.click("#cancelChoice")
+    p.locator(".quickAdd").first.click()
+    p.wait_for_selector(".quickAdd:disabled")
+    p.wait_for_function("calls.filter(x=>x==='addLater').length===1")
     p.click("#queueBtn")
     p.wait_for_selector("#playAll:enabled")
-    p.click("#useAccount")
-    p.wait_for_selector("#nextPage")
-    assert p.is_hidden("#clearQ") and p.locator(".episode").count()==20
-    p.wait_for_timeout(240)
-    if app:capture(p,"watch")
-    p.click("#nextPage")
-    assert p.locator(".episode").count()==5
     p.click("#playAll")
     p.wait_for_selector("#seek")
-    assert p.evaluate("calls.at(-1)==='playWatch' && tab.Media==='BV0000000002:1'")
-    p.wait_for_timeout(200)
-    p.click("#mineBtn")
-    p.click("#updatesBtn")
-    p.wait_for_selector(".quickAdd")
-    assert "稍后再看" in p.locator(".quickAdd").first.get_attribute("aria-label")
-    p.locator(".quickAdd").first.click()
-    p.wait_for_selector("#listStatus:has-text('已同步')")
-    assert p.evaluate("calls.filter(x=>x==='addLater').length===1")
-    p.click("#queueBtn")
-    p.wait_for_selector("#nextPage")
-    p.locator(".episode").nth(2).click()
-    p.wait_for_selector("#seek")
-    assert p.evaluate("calls.at(-1)==='playWatch' && tab.Media==='BV0000000004:1'")
-    p.wait_for_timeout(180)
-    p.click("#queueBtn")
-    p.wait_for_selector("#useLocal:enabled")
-    p.click("#useLocal")
-    p.wait_for_selector("#clearQ")
-    p.click("#playAll")
-    p.wait_for_selector("#seek")
-    assert p.evaluate("calls.at(-1)==='playQueued'&&localStorage.yaoAddTo==='temp'")
-    print("Play all, play from selected row, account add, paging and switching back OK")
-    print("Updates, author labels, queue actions, original navigation, paging and removed controls OK")
-    print(("APK" if app else "Web"),"refresh positions, navigation, playlist, queue buttons and retry OK")
+    assert p.evaluate("calls.at(-1)==='playWatch' && tab.NativeWatch")
+    print(("APK" if app else "Web"),"refresh positions, navigation, playlist, add, play and retry OK")
     p.close()
 
 with sync_playwright() as pw:

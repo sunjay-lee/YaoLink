@@ -105,7 +105,7 @@
                   <i data-icon="user"></i>我的
                 </button>
                 <button data-place="queue" class="subItem" id="sideQueue">
-                  <i data-icon="queue"></i>播放队列
+                  <i data-icon="later"></i>稍后再看
                 </button>
               </div>
             </details>
@@ -117,7 +117,7 @@
               <i data-icon="sliders"></i>连接设置
             </button>
           </nav>
-          <small>YaoLink 3.1.0</small>
+          <small>YaoLink 3.1.5</small>
         </dialog>
         <section id="portal">
           <div class="portalTitle">
@@ -234,29 +234,6 @@
           </div>
         </section>
         <div id="mediaView" hidden>
-          <div id="addTarget" hidden>
-            <small>加入至</small>
-            <div id="targetSwitch" role="group" aria-label="默认加入队列">
-              <button id="toTemp" aria-pressed="true">
-                临时队列 <span id="tempN"></span>
-              </button>
-              <button id="toWatch" aria-pressed="false">
-                稍后再看 <span id="watchN"></span>
-              </button>
-            </div>
-            <button
-              id="followSwitch"
-              aria-label="自动跟随播放队列"
-              aria-pressed="true"
-            >
-              跟随
-            </button>
-          </div>
-          <label class="source" id="playerChoice"
-            ><i data-icon="pc"></i
-            ><select id="target" aria-label="选择播放器"></select
-            ><i data-icon="caret"></i
-          ></label>
           <div id="browse" hidden>
             <div class="line apart pageHeading">
               <h1 id="pageTitle"></h1>
@@ -305,35 +282,33 @@
               <button id="favBtn" data-feed="folders">
                 <i data-icon="favorites"></i>收藏夹
               </button>
-              <button id="laterBtn" data-feed="later">
-                <i data-icon="later"></i>稍后再看
-              </button>
-            </div>
-            <div id="browsePick" hidden>
-              <select id="dest" aria-label="点播到哪一个播放器"></select>
             </div>
             <div hidden id="noSource"></div>
             <button id="retrySource" class="secondary" hidden>
               重新检测扩展
             </button>
             <div id="queueControls" hidden>
-              <div id="queueSources" aria-label="队列来源">
-                <button id="useLocal">临时队列</button>
-                <button id="useAccount">稍后再看</button>
-              </div>
+              <label id="watchSearch"
+                ><i data-icon="find"></i
+                ><input
+                  type="search"
+                  id="watchQuery"
+                  aria-label="搜索稍后再看"
+                  placeholder="搜索标题、UP 主或 BV 号"
+                  autocomplete="off"
+              /></label>
               <div class="line apart" id="queueActions">
                 <button id="playAll" class="primary">
                   <i data-icon="play"></i>播放全部
                 </button>
-                <small id="orderHelp"></small
-                ><button id="manageQ" class="plain" hidden>多选</button>
+                <button id="manageQ" class="plain" hidden>多选</button>
               </div>
               <p id="syncHint" role="status"></p>
             </div>
             <div id="removeTools" hidden>
               <button id="selectPage">全选本页</button
               ><button id="removeSel">移除所选</button
-              ><button id="finishSel">完成</button>
+              ><button id="finishSel">取消</button>
             </div>
             <div id="inlineList"></div>
           </div>
@@ -348,19 +323,31 @@
               <i data-icon="user"></i>我的
             </button>
             <button data-view="queue" id="queueBtn">
-              <i data-icon="queue"></i>队列<span id="queueName" hidden></span>
+              <i data-icon="later"></i>稍后再看<span
+                id="queueName"
+                hidden
+              ></span>
             </button>
           </nav>
           <div id="controller">
-            <section id="now">
-              <div class="wave" aria-hidden="true"></div>
-              <div>
-                <small id="site"></small>
-                <h2 id="title"></h2>
-                <span id="part" hidden></span>
-              </div>
-              <i id="openList" data-icon="list" hidden></i>
-            </section>
+            <div id="mediaHead">
+              <section id="now">
+                <div class="miniCover" aria-hidden="true">
+                  <i data-icon="remote"></i
+                  ><img id="cover" alt="" referrerpolicy="no-referrer" hidden />
+                </div>
+                <div>
+                  <small id="site"></small>
+                  <h2 id="title"></h2>
+                  <span id="part" hidden></span>
+                </div>
+                <i id="openList" data-icon="list" hidden></i>
+              </section>
+              <label id="playerChoice"
+                ><i data-icon="pc"></i><span>切换</span
+                ><select id="target" aria-label="选择播放器"></select
+              ></label>
+            </div>
             <div id="timeline">
               <input
                 id="seek"
@@ -393,7 +380,6 @@
                 <i data-icon="next"></i>
               </button>
             </div>
-            <button class="plain" id="queueStatus" hidden></button>
             <div id="webControls">
               <div id="volBar" class="slab line">
                 <button
@@ -409,14 +395,14 @@
                   aria-label="播放器音量"
                 /><small id="level"></small>
               </div>
-              <div class="rowtitle" id="rateLabel">播放速度</div>
-              <div class="speeds line" id="speeds"></div>
               <div class="extras line">
                 <button data-act="danmu"><i data-icon="danmu"></i>弹幕</button
                 ><button id="full" data-act="fullscreen">
                   <i data-icon="wide"></i><span id="fullLabel">全屏</span>
                 </button>
               </div>
+              <div class="rowtitle" id="rateLabel">播放速度</div>
+              <div class="speeds line" id="speeds"></div>
             </div>
             <div id="sysControls">
               <div id="sysVolume" class="rowtitle">电脑音量</div>
@@ -460,14 +446,6 @@
       <div class="detail">
         <small>浏览器扩展</small><strong id="bridgeStatus"></strong>
       </div>
-      <div id="followPref">
-        <label
-          ><input type="checkbox" id="autoQueue" checked />
-          自动跟随播放队列</label
-        ><small
-          >从队列开始播放时，默认加入目标随之切换。长按「＋」可仅这一次加入另一队列。</small
-        >
-      </div>
       <p id="securityText">
         同一局域网内通过 HTTP 连接，请仅在可信网络中使用。
       </p>
@@ -490,10 +468,9 @@
           <button id="locate" class="plain">定位当前</button>
         </div>
         <div id="seriesBar" hidden>
-          <button id="seriesButton">从本集连播</button>
-          <button id="groupPlay">播全部</button
-          ><button id="groupPlus">＋ 临时</button>
-          <button id="pickRows">管理</button>
+          <button id="groupPlay">播放合集</button
+          ><button id="groupPlus">＋ 稍后再看</button
+          ><button id="pickRows">管理</button>
         </div>
         <div id="groupTools" hidden>
           <button id="selectGroup">全选</button
@@ -501,8 +478,7 @@
           ><button id="endPick">完成</button>
         </div>
         <div id="sheetTarget" hidden>
-          <button class="plain" id="swapDest"></button
-          ><small id="seriesLabel"></small>
+          <small id="seriesLabel"></small>
         </div>
         <div id="filter" hidden>
           <i data-icon="find"></i
@@ -519,7 +495,6 @@
             <i data-icon="left"></i>收藏夹
           </button>
           <small id="libInfo"></small>
-          <button class="plain" id="clearQ">清空</button>
         </div>
         <div id="listStatus" role="status"></div>
       </div>

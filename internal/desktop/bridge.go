@@ -3,6 +3,7 @@ package desktop
 import (
 	"encoding/json"
 	"net/http"
+	"strconv"
 	"strings"
 	"time"
 
@@ -26,20 +27,51 @@ func (h *hub) consumeActivation(client, key string) bool {
 	a.Waiting[key] = p
 	return true
 }
+
+// Only read-only feeds can finish outside the main receive loop. Keep account
+// mutations, their snapshots and playback on the ordered command path.
+func backgroundFeed(action string) bool {
+	switch action {
+	case "search", "recommend", "popular", "ranking", "history", "updates", "folders", "favorites":
+		return true
+	}
+	return false
+}
 func (h *hub) bridge(w http.ResponseWriter, r *http.Request) {
 	var x struct {
 		Client, Key, Error, Trigger, Version string
+		ResultOnly                           bool
 		Data                                 json.RawMessage
 		Tabs                                 []state
+		Closed                               []uint32
 	}
 	if !decode(w, r, &x) {
 		return
 	}
-	if len(x.Client) != 24 || strings.Contains(x.Client, "/") || len(x.Tabs) > 120 {
+	if len(x.Client) != 24 || strings.Contains(x.Client, "/") || len(x.Tabs) > 120 || len(x.Closed) > 100 {
 		bad(w, 400, "invalid")
 		return
 	}
 	h.Lock()
+	// A detached reply must not replace the tab snapshot, pump playback,
+	// create an agent, or take another command out of the queue.
+	if x.ResultOnly {
+		defer h.Unlock()
+		a := h.Agents[x.Client]
+		if a == nil || x.Key == "" || len(x.Tabs) != 0 || len(x.Closed) != 0 || x.Trigger != "" {
+			bad(w, 409, "列表请求已结束")
+			return
+		}
+		p, ok := a.Waiting[x.Key]
+		if !ok || !p.ResultOnly || !backgroundFeed(p.Cmd.Action) || time.Now().After(p.Until) {
+			bad(w, 409, "列表请求已过期")
+			return
+		}
+		delete(a.Waiting, x.Key)
+		p.Reply <- h.result(x.Client, p, x.Error, x.Data)
+		out(w, true)
+		return
+	}
 	if x.Trigger != "" {
 		defer h.Unlock()
 		if !h.consumeActivation(x.Client, x.Trigger) {
@@ -61,11 +93,24 @@ func (h *hub) bridge(w http.ResponseWriter, r *http.Request) {
 	for i := range x.Tabs {
 		x.Tabs[i].ID = x.Client + "/" + x.Tabs[i].ID
 	}
+	// A tab reloading or going to sleep must not be mistaken for removal.
+	// The extension reports only explicit tab closures in its own session.
+	for _, id := range x.Closed {
+		tab := strconv.FormatUint(uint64(id), 10)
+		delete(h.Shelves, x.Client+"/"+tab)
+		// A late catalog response must not recreate a closed tab's shelf.
+		for k, p := range a.Waiting {
+			if p.ResultOnly && p.Cmd.ID == tab {
+				delete(a.Waiting, k)
+				p.Reply <- answer{Error: "电脑上的标签页已关闭"}
+			}
+		}
+	}
 	a.Version = x.Version
 	a.Seen = time.Now()
 	a.Tabs = x.Tabs
 	for k, p := range a.Waiting {
-		if k == x.Key {
+		if k == x.Key && !p.ResultOnly {
 			p.Reply <- h.result(x.Client, p, x.Error, x.Data)
 			delete(a.Waiting, k)
 		} else if time.Now().After(p.Until) {
@@ -75,8 +120,14 @@ func (h *hub) bridge(w http.ResponseWriter, r *http.Request) {
 	for _, st := range a.Tabs {
 		h.pump(a, st)
 	}
+	// Keep the original low idle rate. During a transition collect fresh
+	// player snapshots more often without changing the media identity checks.
+	timeout := 850 * time.Millisecond
+	if time.Now().Before(a.FastUntil) {
+		timeout = 200 * time.Millisecond
+	}
 	h.Unlock()
-	timer := time.NewTimer(850 * time.Millisecond)
+	timer := time.NewTimer(timeout)
 	defer timer.Stop()
 	for {
 		select {
@@ -92,16 +143,25 @@ func (h *hub) bridge(w http.ResponseWriter, r *http.Request) {
 				if m := p.Cmd.Move; m != nil {
 					if s := h.Shelves[x.Client+"/"+p.Cmd.ID]; s != nil && s.InFlight == m {
 						s.InFlight = nil
-						s.Notice = reason
 					}
 				}
 				h.Unlock()
 				p.Reply <- answer{Error: reason}
 				continue
 			}
+			switch p.Cmd.Action {
+			case "jump", "pick", "next", "prev":
+				a.FastUntil = time.Now().Add(3 * time.Second)
+			}
+			p.ResultOnly = x.Version == "3.1.5" && backgroundFeed(p.Cmd.Action)
+			if p.ResultOnly {
+				// Until previously bounded queue time. Ordinary polls may now
+				// arrive during the read; allow a full independent reply budget.
+				p.Until = time.Now().Add(6500 * time.Millisecond)
+			}
 			a.Waiting[p.Key] = p
 			h.Unlock()
-			out(w, map[string]any{"key": p.Key, "cmd": p.Cmd})
+			out(w, map[string]any{"key": p.Key, "cmd": p.Cmd, "resultOnly": p.ResultOnly})
 			return
 		case <-timer.C:
 			out(w, struct{}{})
@@ -142,18 +202,18 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		return
 	}
 	// Internal fields used by the bridge are always server generated.
-	c.Actor = ""
-	if len(c.Keys) > maxQueue || len(c.Ticket) > 64 || len(c.Mode) > 12 || len(c.Origin) > 48 {
+	c.Actor, c.NativeWatch, c.WatchOID = "", false, ""
+	if len(c.Keys) > maxSelection || len(c.Ticket) > 64 || len(c.Mode) > 12 || len(c.Origin) > 48 {
 		h.Unlock()
 		bad(w, 400, "请求超出范围")
 		return
 	}
 	valid := map[string]bool{"play": c.Source != "", "playlist": true, "pick": len(c.Item) > 0 && len(c.Item) <= 64 && len(c.Source) > 0 && len(c.Source) <= 64, "toggle": true, "next": true, "prev": true, "mute": true, "danmu": true, "fullscreen": c.Value == 0 || c.Value == 1, "seek": c.Value >= 0 && c.Value < 1e7, "skip": c.Value >= -120 && c.Value <= 120, "volume": c.Value >= 0 && c.Value <= 1, "rate": c.Value >= 0.25 && c.Value <= 4}
 	extra := map[string]bool{
-		"seriesStart": mediaKey.MatchString(c.Item) && mediaKey.MatchString(c.Start),
-		"findSeries":  mediaKey.MatchString(c.Item), "groupAdd": mediaKey.MatchString(c.Item), "removeMany": len(c.Keys) > 0,
-		"previewBatch": mediaKey.MatchString(c.Item), "batchStep": len(c.Ticket) == 48, "cancelBatch": len(c.Ticket) == 48, "moveDown": true,
-		"watchQueue": c.Item == "", "watchView": true, "useTemp": true, "addLater": mediaKey.MatchString(c.Item), "playWatch": mediaKey.MatchString(c.Item),
+		"findSeries":   mediaKey.MatchString(c.Item),
+		"previewBatch": len(c.Keys) > 0 && (mediaKey.MatchString(c.Item) || (c.Origin == "watchQueue" && c.Item == "")),
+		"batchStep":    len(c.Ticket) == 48, "cancelBatch": len(c.Ticket) == 48,
+		"watchQueue": c.Item == "", "watchView": true, "addLater": mediaKey.MatchString(c.Item), "playWatch": mediaKey.MatchString(c.Item),
 		"search":     pageNumber(c.Value) && c.Value <= 50 && validQuery(c.Item),
 		"recommend":  pageNumber(c.Value) && c.Item == "",
 		"history":    pageNumber(c.Value) && ((c.Value == 1 && c.Item == "") || (c.Value > 1 && cursorKey.MatchString(c.Item))),
@@ -161,7 +221,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		"updates":    pageNumber(c.Value) && ((c.Value == 1 && c.Item == "") || (c.Value > 1 && cursorKey.MatchString(c.Item))),
 		"ranking":    pageNumber(c.Value) && c.Value <= 5 && rankIDs[c.Item],
 		"resumeItem": true, "restartItem": true,
-		"folders": true, "favorites": folderKey.MatchString(c.Item) && pageNumber(c.Value), "later": pageNumber(c.Value), "openItem": true, "queue": true, "enqueue": true, "insert": true, "clear": true, "moveUp": true, "playQueued": true, "removeItem": true}
+		"folders": true, "favorites": folderKey.MatchString(c.Item) && pageNumber(c.Value), "later": pageNumber(c.Value), "openItem": true}
 	if !valid[c.Action] && !extra[c.Action] {
 		h.Unlock()
 		bad(w, 400, "不支持的操作")
@@ -177,7 +237,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 				if c.Action == "pick" || c.Action == "playlist" {
 					if s.Site != "哔哩哔哩" || !s.ListCap {
 						h.Unlock()
-						bad(w, 409, "请重新导出并加载 3.1.0 扩展，再刷新 B 站视频页")
+						bad(w, 409, "请重新导出并加载 3.1.5 扩展，再刷新 B 站视频页")
 						return
 					}
 				}
@@ -188,7 +248,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 				}
 				if c.Action == "fullscreen" && !s.CanFull {
 					h.Unlock()
-					bad(w, 409, "请重新导出并加载 3.1.0 扩展，然后刷新视频页")
+					bad(w, 409, "请重新导出并加载 3.1.5 扩展，然后刷新视频页")
 					return
 				}
 				current = s
@@ -225,16 +285,18 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 	}
 	feature, origin := "", ""
 	if queued {
-		feature, origin = "queue", c.Move.To.Origin
+		feature, origin = "watchQueue", "watchQueue"
 	} else if extra[c.Action] {
 		if current.Site != "哔哩哔哩" || !current.LibraryCap || (current.Media != "" && !mediaKey.MatchString(current.Media)) {
 			h.Unlock()
-			bad(w, 409, "请在管理页导出 3.1.0 扩展，并在浏览器重新加载")
+			bad(w, 409, "请在管理页导出 3.1.5 扩展，并在浏览器重新加载")
 			return
 		}
-		if (c.Action == "updates" || c.Action == "watchQueue" || c.Action == "addLater" || groupAction(c.Action)) && (a.Version != "3.1.0" || !current.FeedCap) {
+		watch := c.Action == "watchQueue" || c.Action == "playWatch" || c.Action == "addLater" ||
+			h.Options.allowed("watchQueue") && (c.Action == "later" || c.Action == "openItem" && c.Origin == "later")
+		if (c.Action == "updates" || watch || groupAction(c.Action)) && (a.Version != "3.1.5" || !current.FeedCap) {
 			h.Unlock()
-			bad(w, 409, "请在电脑上重新加载 3.1.0 扩展，并刷新 B 站页面")
+			bad(w, 409, "请在电脑上重新加载 3.1.5 扩展，并刷新 B 站页面")
 			return
 		}
 		if (c.Action == "search" || c.Action == "recommend") && !current.ExploreCap {
@@ -244,7 +306,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		}
 		if (c.Action == "popular" || c.Action == "ranking" || c.Action == "history") && !current.FeedCap {
 			h.Unlock()
-			bad(w, 409, "请重新导出并加载 3.1.0 扩展，再刷新 B 站视频页")
+			bad(w, 409, "请重新导出并加载 3.1.5 扩展，再刷新 B 站视频页")
 			return
 		}
 		var done bool
@@ -255,9 +317,8 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		}
 	}
 	c.ID = tab
-	// The extension serves a single tab request at a time. A list read may
-	// already be in progress (5.3s network budget plus tab snapshots).
-	// Only list reads may wait longer in the queue. Writes can need a read-back.
+	// Commands that navigate a tab, change an account or read its watch list
+	// remain ordered. Allow extra time for slow list reads and verification.
 	dispatch, reply := 3*time.Second, 8500*time.Millisecond
 	switch c.Action {
 	case "addLater", "dropLater":
@@ -292,7 +353,7 @@ func (h *hub) send(w http.ResponseWriter, r *http.Request, t string) {
 		}
 	case <-time.After(reply):
 		if c.Action == "addLater" || c.Action == "dropLater" {
-			bad(w, 504, "操作结果未知，请刷新稍后再看核对")
+			bad(w, 504, "写入结果尚未确认，请稍后查看列表，勿重复提交")
 			return
 		}
 		bad(w, 504, "浏览器未响应，请刷新视频页")

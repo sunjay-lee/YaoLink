@@ -8,137 +8,141 @@ import (
 	"time"
 )
 
-func TestAccountQueue(t *testing.T) {
+func TestNativeWatchRequiresTheRightDocument(t *testing.T) {
 	h, lan := fixture()
 	k := paired(t, h, lan)
 	h.Options.Later = true
-	const A, B, C, D = "BV0000000001:1", "BV0000000002:1", "BV0000000003:1", "BV0000000004:1"
-	const id = "client/1"
-	st := state{ID: id, Site: "哔哩哔哩", LibraryCap: true, FeedCap: true, Ready: true, Media: D}
-	a := &agent{Tabs: []state{st}, Queue: make(chan pending, 5), Seen: time.Now(), Version: "3.1.0"}
-	h.Agents["client"] = a
-	s := h.shelf(id)
-	s.Items = []videoItem{{Key: D, Title: "Temporary", Origin: "popular", owner: k}}
-	rows := []videoItem{{Key: A, Title: "A"}, {Key: B, Title: "B"}, {Key: C, Title: "C"}}
-	snapshot, _ := json.Marshal(map[string]any{"rows": rows})
-	cmd := func(action, item, origin string) command {
-		return command{Action: action, ID: id, Item: item, Origin: origin, Value: 1}
+	row := probeRow(1, k)
+	st := probeMedia(row.Key)
+	st.Full = true
+	s := h.shelf(st.ID)
+	h.remember(s, pending{Owner: k, Cmd: command{Action: "popular"}}, []byte(testRows))
+	a := &agent{Queue: make(chan pending, 8)}
+	data := json.RawMessage(`{"rows":[{"key":"BV0000000001:1","title":"Example","oid":"1234567890123456789"}]}`)
+	if res := s.accountResult(pending{Owner: k, Cmd: command{Action: "watchQueue"}}, data, h.Options); res.Error != "" || strings.Contains(string(res.Data), "1234567890123456789") {
+		t.Fatalf("private locator leaked or read failed: %s", res.Error)
 	}
-	send := func(c command) *httptest.ResponseRecorder {
-		data, _ := json.Marshal(c)
-		return request(lan, "cmd", string(data), k, nil)
-	}
-	forward := func(c command, want string) {
-		t.Helper()
-		result := make(chan *httptest.ResponseRecorder, 1)
-		go func() { result <- send(c) }()
-		select {
-		case w := <-result:
-			t.Fatalf("%v expected a browser request %d %s", c, w.Code, w.Body)
-		case p := <-a.Queue:
-			h.Lock()
-			payload := snapshot
-			if want != "" {
-				if p.Cmd.Action != "jump" || p.Cmd.Item != want {
-					t.Fatalf("bad jump %v want %s", p.Cmd, want)
-				}
-				payload, _ = json.Marshal(map[string]string{"opened": want})
-				st.Media = want
-				a.Tabs[0] = st
-			}
-			rsp := h.result("client", p, "", payload)
-			h.pump(a, st)
-			h.Unlock()
-			p.Reply <- rsp
-			if w := <-result; w.Code != 200 {
-				t.Fatal(w.Body)
-			}
-		case <-time.After(time.Second):
-			t.Fatal("hung")
+	for _, native := range []bool{true, false} {
+		act := "openItem"
+		if native {
+			act = "playWatch"
 		}
-	}
-	if w := send(cmd("addLater", D, "queue")); w.Code != 403 {
-		t.Fatal("must opt in")
-	}
-	h.Options.LaterWrite = true
-	if w := send(cmd("addLater", A, "ranking")); w.Code != 409 {
-		t.Fatal("must verify origin")
-	}
-	forward(cmd("watchQueue", "", ""), "")
-	if s.Watch == nil || s.Watch.Started || len(s.Items) != 1 {
-		t.Fatal("opening must not autoplay or delete local content")
-	}
-	if s.accountPlaying() {
-		t.Fatal("browsing must not start playback")
-	}
-	forward(cmd("playWatch", B, "watchQueue"), B)
-	forward(cmd("next", "", ""), C)
-	if w := send(cmd("next", "", "")); w.Code != 409 || !strings.Contains(w.Body.String(), "末尾") {
-		t.Fatal(w.Body)
-	}
-	forward(cmd("prev", "", ""), B)
-	s.Known[k+"/popular/"+D] = s.Items[0]
-	if w := send(cmd("insert", D, "popular")); w.Code != 200 {
-		t.Fatal(w.Body)
-	}
-	forward(cmd("next", "", ""), D)
-	st.EndID, st.EndMedia = "test1", D
-	h.pump(a, st)
-	select {
-	case p := <-a.Queue:
-		if p.Cmd.Item != C || !p.Cmd.Move.Watch {
-			t.Fatal("failed to return after temporary video", p.Cmd)
+		c := command{ID: "1", Action: act, Item: row.Key, Origin: "popular"}
+		done, feature, origin := h.localCommand(httptest.NewRecorder(), &c, k, s, st)
+		if done || c.NativeWatch != native || (native && c.WatchOID != "1234567890123456789") || (!native && c.WatchOID != "") {
+			t.Fatalf("untrusted source or locator %+v", c)
 		}
-		body, _ := json.Marshal(map[string]string{"opened": C})
-		if r := h.result("client", p, "", body); r.Error != "" {
+		resp := json.RawMessage(`{"opened":"BV0000000001:1","full":true}`)
+		if r := h.result("client", pending{Owner: k, Cmd: c, Feature: feature, Origin: origin}, "", resp); r.Error != "" {
 			t.Fatal(r.Error)
 		}
-		st.Media = C
 		h.pump(a, st)
-	default:
-		t.Fatal("no automatic playback")
-	}
-	if s.Watch.Rows[0].Key != A || len(s.Watch.Rows) != 3 || len(s.Items) != 1 {
-		t.Fatal("account order or temp queue changed")
-	}
-	if w := send(cmd("enqueue", B, "watchQueue")); w.Code != 200 || len(s.Items) != 2 {
-		t.Fatal("copy to local", w.Body)
-	}
-	if w := send(cmd("useTemp", "", "")); w.Code != 200 || s.Watch != nil || len(s.Items) != 2 {
-		t.Fatal("must restore temporary queue", w.Body)
-	}
-	if w := send(cmd("playWatch", A, "watchQueue")); w.Code != 409 {
-		t.Fatal("stale account play after switch")
-	}
-	if w := send(cmd("addLater", C, "queue")); w.Code != 409 {
-		t.Fatal("cannot add unknown entry")
-	}
-	p := pending{Owner: k, Cmd: command{Action: "addLater", Item: B, ID: "1"}, Origin: "later", Feature: "addLater"}
-	if r := h.result("client", p, "", snapshot); r.Error == "" {
-		t.Fatal("must check verified flag")
-	}
-	verified, _ := json.Marshal(map[string]any{"rows": rows, "verified": true})
-	if r := h.result("client", p, "", verified); r.Error != "" || s.accountPlaying() || s.Watch == nil || len(s.Watch.Rows) != len(rows) || len(s.Items) != 2 {
-		t.Fatal("adding must not switch playback")
-	}
-	h.Options.LaterWrite = false
-	if r := h.result("client", p, "", verified); r.Error == "" {
-		t.Fatal("revoked grant")
-	}
-	forward(cmd("watchQueue", "", ""), "")
-	f := h.Options
-	f.Later = false
-	h.apply(f)
-	if s.Watch != nil || len(s.Items) != 1 || s.Items[0].Key != D {
-		t.Fatal("revoked account items retained")
+		if !s.busy() {
+			t.Fatal("same BV from old document committed early")
+		}
+		st.NativeWatch = native
+		st.Ready = false
+		h.pump(a, st)
+		if !s.busy() {
+			t.Fatal("committed unready target")
+		}
+		st.Ready = true
+		h.pump(a, st)
+		if s.busy() || len(a.Queue) > 0 || len(s.Watch.Rows) != 1 {
+			t.Fatal("incorrect source, redundant fullscreen, or snapshot lost")
+		}
 	}
 }
-func TestStartTemporaryFromMiddle(t *testing.T) {
-	var s shelf
-	const a, b, c = "BV0000000001:1", "BV0000000002:1", "BV0000000003:1"
-	s.Items = []videoItem{{Key: a}, {Key: b}, {Key: c}}
-	s.finishMove(&queueMove{To: s.Items[1]})
-	if len(s.Items) != 1 || s.Items[0].Key != c || len(s.Previous) != 1 || s.Previous[0].Key != a {
-		t.Fatal("incorrect ordering after explicit middle selection")
+
+func TestNativeTransportDoesNotGuessOnTimeout(t *testing.T) {
+	h, lan := fixture()
+	k := paired(t, h, lan)
+	h.Options.Later = true
+	row := probeRow(1, k)
+	st := probeMedia(row.Key)
+	st.NativeWatch = true
+	s := h.shelf(st.ID)
+	probeWatch(s, k, []videoItem{row, probeRow(2, k)}, h.Options)
+
+	a := &agent{Queue: make(chan pending, 8)}
+	for _, msg := range []string{"按钮不可用", ""} {
+		c := command{Action: "next", ID: "1", Item: "BV9999999999:1"}
+		if ok, why := s.step(st, k, &c, h.Options); !ok || !c.NativeWatch || c.Item != "" {
+			t.Fatal("step failed", why)
+		}
+		if ok, _ := s.step(st, k, &command{Action: "prev"}, h.Options); ok {
+			t.Fatal("duplicate native action")
+		}
+		result := h.result("client", pending{Owner: k, Cmd: c, Feature: "watchQueue", Origin: "watchQueue"}, msg, nil)
+		if result.Error != msg {
+			t.Fatal(result.Error)
+		}
+		if msg == "" {
+			h.pump(a, st)
+			if !s.busy() {
+				t.Fatal("cleared pending step on old status")
+			}
+			s.Follow.Until = time.Now().Add(-time.Second)
+		}
+		h.pump(a, st)
+		if s.busy() || s.Watch == nil || len(a.Queue) != 0 {
+			t.Fatal("native action was retried, kept busy or lost the account snapshot")
+		}
+		// A direct rejection was already checked on the command response above.
+		// Only a later timeout needs to surface on a player snapshot.
+		if msg != "" && s.Notice != "" {
+			t.Fatal("duplicate notification for rejected step", s.Notice)
+		}
+		if msg == "" && s.Notice != "未确认新视频，请检查电脑播放器" {
+			t.Fatal("asynchronous timeout not reported", s.Notice)
+		}
+	}
+}
+
+func TestPCNativeQueuePrivacy(t *testing.T) {
+	h, lan := fixture()
+	k := paired(t, h, lan)
+	st := probeMedia(probeRow(2, k).Key)
+	st.NativeWatch, st.WatchIndex, st.WatchTotal = true, 3, 120
+	h.Agents["client"] = &agent{Seen: time.Now(), Tabs: []state{st}}
+	for _, allow := range []bool{true, false} {
+		h.Options.Later = allow
+		w := httptest.NewRecorder()
+		h.mobileState(w, k)
+		var data struct{ Tabs []state }
+		if json.Unmarshal(w.Body.Bytes(), &data) != nil || len(data.Tabs) != 1 {
+			t.Fatal("bad state")
+		}
+		row := data.Tabs[0]
+		if allow && (!row.NativeWatch || row.WatchTotal != 120 || row.WatchIndex != 3) {
+			t.Fatal("lost PC source")
+		}
+		if !allow && (row.NativeWatch || row.WatchIndex != 0 || row.WatchTotal != 0) {
+			t.Fatal("account count exposed while disabled")
+		}
+	}
+}
+func TestOldCommandsRejectedAndNativeEnd(t *testing.T) {
+	h, lan := fixture()
+	k := paired(t, h, lan)
+	h.Options.Later = true
+	h.Options.LaterDelete = true
+	for _, act := range []string{"useTemp", "queue", "enqueue", "playQueued", "moveUp", "insert", "clear", "seriesStart", "removeItem", "removeMany", "groupAdd", "dropLater", "reviewWatch"} {
+		payload, _ := json.Marshal(command{Action: act, ID: "client/1", Item: "BV0000000001:1"})
+		if w := request(lan, "cmd", string(payload), k, nil); w.Code != 400 {
+			t.Errorf("obsolete action %s accepted: %d", act, w.Code)
+		}
+	}
+	st := probeMedia("BV0000000001:1")
+	a := &agent{Queue: make(chan pending, 4)}
+	st.EndID = "1"
+	st.EndMedia = st.Media
+	for _, native := range []bool{true, false} {
+		st.NativeWatch = native
+		h.pump(a, st)
+		h.pump(a, st)
+	}
+	if len(a.Queue) > 0 {
+		t.Fatal("desktop attempted autoplay")
 	}
 }

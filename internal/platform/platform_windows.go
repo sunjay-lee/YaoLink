@@ -36,9 +36,19 @@ func Alert(msg string) {
 	ui("MessageBoxW", 0, uintptr(unsafe.Pointer(str(msg))), uintptr(unsafe.Pointer(str("YaoLink · 局域网助手"))), promptFlags|0x40)
 }
 func Open(path string) {
+	if filepath.IsAbs(path) {
+		go openFolder(path, folderOpens.latest.Add(1))
+		return
+	}
+	shellOpen(path)
+}
+
+func shellOpen(path string) bool {
 	if windows.ShellExecute(0, str("open"), str(path), nil, nil, 1) != nil {
 		Alert("请手动打开 " + path)
+		return false
 	}
+	return true
 }
 
 // Limit the non-printing shortcut to a normal foreground Edge or Chrome window.

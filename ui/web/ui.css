@@ -44,7 +44,6 @@ i,
 header,
 .brand,
 .tag,
-.source,
 .devicesArt {
   display: flex;
   align-items: center;
@@ -375,61 +374,87 @@ code {
 #error {
   margin-top: 15px;
 }
-.source {
-  border: 1px solid var(--edge);
-  background: #151d1899;
-  padding: 0 14px;
-  border-radius: 15px;
+
+/* The single player selector lives beside the thumbnail on the remote. */
+#mediaHead {
+  display: flex;
+  align-items: center;
   gap: 10px;
-}
-.source svg {
-  width: 19px;
-  color: #c3d1c8;
-}
-.source select {
-  appearance: none;
-  flex: 1;
-  height: 48px;
-  min-width: 0;
-  background: transparent;
-  font-size: 14px;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
-.source option {
-  background: var(--card);
+  margin: clamp(16px, 3.7dvh, 44px) 0 clamp(14px, 3dvh, 34px);
 }
 #now {
+  flex: 1;
+  min-width: 0;
   display: flex;
   align-items: center;
-  gap: 17px;
-  margin: 30px 0 20px;
-  min-height: 88px;
+  gap: 12px;
+  min-height: 64px;
 }
-.wave {
-  display: flex;
+.miniCover {
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  position: relative;
+  width: clamp(70px, 23vw, 104px);
+  aspect-ratio: 1.43;
   flex: none;
-  width: 84px;
-  height: 84px;
-  align-items: center;
-  justify-content: center;
-  gap: 3px;
-  border-radius: 23px;
-  background: linear-gradient(140deg, #e2ffaa, #94db63);
-  box-shadow: 0 8px 38px #c5fa8012;
+  border-radius: 13px;
+  background: linear-gradient(135deg, #3d5235, #223226);
+  color: var(--accent);
 }
-.wave b {
-  width: 3px;
-  background: #1d391b;
-  border-radius: 4px;
+.miniCover img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+.miniCover svg {
+  width: 28px;
+  height: 28px;
+}
+#playerChoice {
+  flex: none;
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  align-items: center;
+  gap: 3px;
+  font-size: 11px;
+  height: 54px;
+  width: 46px;
+  border-radius: 14px;
+  color: #cde3c9;
+  border: 1px solid #405046;
+  background: #202b25;
+}
+#playerChoice svg {
+  width: 19px;
+  height: 19px;
+}
+#playerChoice select {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+#playerChoice:focus-within {
+  outline: 2px solid var(--accent);
+}
+#playerChoice option {
+  background: var(--card);
 }
 #site {
   font-size: 12px;
-  letter-spacing: 1px;
+  letter-spacing: 0.15px;
   color: var(--accent);
 }
 #title {
-  font-size: 20px;
+  text-wrap: balance;
+  font-size: clamp(15px, 4.3vw, 19px);
   line-height: 1.4;
   margin-top: 5px;
   display: -webkit-box;
@@ -593,9 +618,6 @@ input[type="range"]::-webkit-slider-thumb {
   .mobile header {
     margin-bottom: 14px;
   }
-  #now {
-    margin: 15px 0 9px;
-  }
   .rowtitle,
   .mobile footer {
     margin-top: 14px;
@@ -609,7 +631,7 @@ footer a {
 }
 #now.pickable {
   cursor: pointer;
-  gap: 13px;
+  gap: 10px;
 }
 #now > div:nth-child(2) {
   min-width: 0;
@@ -1175,9 +1197,6 @@ footer a {
   font-size: 10px;
   border-radius: 10px;
   min-width: 18px;
-}
-.hasDock .source {
-  min-height: 46px;
 }
 #toast {
   bottom: calc(87px + env(safe-area-inset-bottom));
@@ -2127,19 +2146,6 @@ footer a {
 #goDiscover {
   color: var(--accent);
 }
-#dest {
-  width: 100%;
-  background: var(--card);
-  font-size: 13px;
-  color: var(--sub);
-  padding: 10px;
-  border: 1px solid var(--edge);
-  border-radius: 12px;
-  text-overflow: ellipsis;
-}
-#browsePick {
-  margin: 10px 0;
-}
 #transferTitle {
   font-size: 24px;
 }
@@ -2681,15 +2687,6 @@ footer a {
 #refreshList {
   margin-left: auto;
 }
-#queueStatus {
-  color: var(--accent);
-  font-size: 13px;
-  min-height: 36px;
-  margin: 0 auto 10px;
-  padding: 0 14px;
-  border-radius: 20px;
-  background: #c5fa8012;
-}
 #pullHint {
   position: fixed;
   left: 50%;
@@ -2763,45 +2760,38 @@ footer a {
 #libraryBar:has(#updatesBtn:not([hidden])) {
   gap: 5px;
 }
-#libraryBar:has(#updatesBtn:not([hidden])) #laterBtn {
-  flex: 1.35;
-}
-#libraryBar:has(#updatesBtn:not([hidden])) #favBtn {
-  flex: 1.16;
-}
-#rows .epinfo small.dateMeta {
-  font-size: 11px;
-  color: #9daca3;
-}
-@media (max-width: 390px) {
-  #libraryBar:has(#updatesBtn:not([hidden])):has(#laterBtn:not([hidden])):has(
-      #historyBtn:not([hidden])
-    ):has(#favBtn:not([hidden]))
-    i {
-    display: none;
-  }
-}
-
 #queueControls {
   margin: 14px 0 0;
 }
-#queueSources {
+
+#watchSearch {
   display: flex;
-  gap: 4px;
-  padding: 4px;
-  background: #202b24;
+  gap: 10px;
+  align-items: center;
+  padding: 0 14px;
   border-radius: 15px;
-}
-#queueSources button {
-  flex: 1;
-  min-height: 40px;
-  font-size: 14px;
+  background: #1c2821;
   color: var(--sub);
-  background: none;
+  border: 1px solid #405045;
 }
-#queueSources [aria-pressed="true"] {
-  background: #3b4d34;
-  color: var(--accent);
+#watchSearch:focus-within {
+  border-color: var(--accent);
+}
+#watchSearch input {
+  font-size: 16px;
+  background: none;
+  flex: 1;
+  min-width: 0;
+  height: 46px;
+  outline: none;
+}
+#watchSearch svg {
+  width: 18px;
+  height: 18px;
+}
+#watchSearch input::placeholder {
+  color: #93a297;
+  font-size: 14px;
 }
 #queueActions {
   margin: 18px 0 9px;
@@ -2817,9 +2807,8 @@ footer a {
 #playAll svg {
   width: 18px;
 }
-#orderHelp {
-  font-size: 12px;
-  text-align: right;
+#syncHint:empty {
+  display: none;
 }
 #syncHint {
   font-size: 12px;
@@ -2882,126 +2871,32 @@ footer a {
   }
 }
 
-/* A persistent add destination is distinct from the queue being browsed. */
-#addTarget,
-#targetSwitch,
+#manageQ {
+  color: var(--accent);
+  white-space: nowrap;
+  background: #26372c;
+  padding: 0 18px;
+  min-height: 43px;
+  font-size: 14px;
+}
 #sheetTarget,
 #groupTools,
-#removeTools,
-.queueGroup {
+#removeTools {
   display: flex;
   align-items: center;
   gap: 6px;
 }
-#addTarget {
-  background: #111613f7;
+#removeTools {
   position: sticky;
-  top: calc(63px + env(safe-area-inset-top));
   z-index: 5;
-  margin: -8px -2px 12px;
-  padding: 6px 2px 9px;
-  white-space: nowrap;
+  top: calc(64px + env(safe-area-inset-top));
+  background: #111a15fa;
+  padding: 10px 0;
+  border-bottom: 1px solid #354336;
 }
-#targetSwitch {
-  background: #202c25;
-  border-radius: 16px;
-  flex: 1;
-  padding: 3px;
-  gap: 2px;
-}
-#addTarget small,
-#addTarget button {
-  font-size: 12px;
-}
-#targetSwitch button,
-#followSwitch {
-  background: none;
-  flex: auto;
-  min-height: 36px;
-  padding: 0 6px;
-  color: #b3c1b9;
-  gap: 4px;
-}
-#targetSwitch span {
-  font-size: 11px;
-  opacity: 0.88;
-  font-variant-numeric: tabular-nums;
-}
-#targetSwitch [aria-pressed="true"] {
-  color: var(--accent);
-  background: #394d32;
-  font-weight: 650;
-}
-#targetSwitch .audible:before {
-  content: "";
-  border-left: 6px solid currentColor;
-  border-top: 4px solid transparent;
-  border-bottom: 4px solid transparent;
-}
-#followSwitch {
-  flex: none;
-  border: 1px solid #415147;
-}
-#followSwitch[aria-pressed="true"] {
-  color: var(--accent);
-  border-color: #526948;
-}
-#followSwitch:before {
-  content: "";
-  height: 6px;
-  width: 6px;
-  border: 1px solid currentColor;
-  border-radius: 100%;
-}
-#followSwitch[aria-pressed="true"]:before {
-  background: currentColor;
-}
-#followPref {
-  padding: 12px 0;
-}
-#followPref small {
-  display: block;
-  line-height: 1.6;
-  margin-bottom: 6px;
-}
-#followPref label {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 14px 0;
-}
-#followPref input {
-  accent-color: var(--accent);
-  height: 18px;
-  width: 18px;
-}
-#queueSources {
-  background: none;
-  border-bottom: 1px solid var(--edge);
-  border-radius: 0;
-  padding: 0;
-}
-#queueSources button {
-  border-radius: 0;
-  font-size: 15px;
-  border-bottom: 2px solid transparent;
-}
-#queueSources button[aria-pressed="true"] {
-  border-bottom-color: var(--accent);
-  background: none;
-  font-weight: 600;
-}
-#queueActions {
-  gap: 8px;
-}
-#manageQ {
-  white-space: nowrap;
-  font-size: 13px;
-  color: var(--accent);
-  padding: 0 2px;
-}
-#orderHelp {
-  flex: 1;
+#removeSel:not(:disabled) {
+  background: #542f28;
+  color: #ffc5b7;
 }
 #removeTools button,
 #groupTools button,
@@ -3025,8 +2920,7 @@ footer a {
   color: var(--accent);
 }
 #minusSel,
-#removeSel,
-.queueGroup .plain {
+#removeSel {
   color: #ffb5a5;
 }
 #sheetTarget {
@@ -3038,13 +2932,6 @@ footer a {
   font-size: 11px;
   text-align: right;
 }
-#sheetTarget button {
-  font-size: 12px;
-  color: var(--accent);
-  padding: 0;
-  min-height: 32px;
-  white-space: nowrap;
-}
 .mobile .cardActions .quickAdd {
   width: 38px;
   height: 36px;
@@ -3055,33 +2942,6 @@ footer a {
 #groupPlus {
   user-select: none;
   -webkit-touch-callout: none;
-}
-.queueGroup {
-  justify-content: space-between;
-  margin: 8px 0;
-  padding: 0 6px;
-  background: #253228;
-  border-radius: 14px;
-}
-.queueGroup button {
-  background: none;
-  font-size: 12px;
-  gap: 6px;
-  padding: 0 5px;
-  color: var(--accent);
-  white-space: nowrap;
-  min-height: 44px;
-}
-.queueGroup .plain {
-  flex: none;
-}
-.queueGroup strong {
-  font-size: 13px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-.queueGroup span {
-  flex: none;
 }
 .tick {
   background: none;
@@ -3188,9 +3048,6 @@ footer a {
   color: #361b14;
 }
 @media (max-width: 359px) {
-  #addTarget small {
-    display: none;
-  }
   #seriesBar,
   #groupTools {
     gap: 4px;
@@ -3199,9 +3056,6 @@ footer a {
   #groupTools button {
     font-size: 12px;
     padding: 0 4px;
-  }
-  #orderHelp {
-    display: none;
   }
   #queueActions {
     justify-content: space-between;
@@ -3219,7 +3073,230 @@ footer a {
   #sheet #rows {
     min-height: 160px;
   }
-  #addTarget {
-    position: static;
+}
+
+/* Keep both the touch targets and the full-screen exit above the dock. */
+#controller #transport {
+  margin: clamp(10px, 3dvh, 33px) 0 clamp(16px, 4dvh, 40px);
+}
+#webControls .extras {
+  margin: clamp(12px, 2.8dvh, 30px) 0 0;
+}
+#webControls .extras:has(> button:not([hidden])) {
+  display: flex;
+}
+#webControls .extras:not(:has(button:not([hidden]))) {
+  display: none;
+}
+#rateLabel {
+  margin: clamp(14px, 3dvh, 32px) 0 10px;
+}
+#webControls .extras button {
+  height: clamp(44px, 6.5dvh, 54px);
+}
+#playerChoice[hidden],
+#removeTools[hidden],
+#webControls .extras[hidden] {
+  display: none;
+}
+#mediaHead #site {
+  display: block;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 12px;
+}
+@media (max-height: 720px) {
+  #controller #mediaHead {
+    margin: 16px 0 10px;
+  }
+  #controller #transport {
+    margin: 10px 0 16px;
+  }
+  #controller #toggle {
+    width: 64px;
+  }
+  #webControls .extras {
+    margin-top: 12px;
+  }
+  #rateLabel {
+    margin: 13px 0 8px;
+  }
+}
+@media (max-height: 610px) {
+  #controller #mediaHead {
+    margin: 10px 0 6px;
+  }
+  #controller #transport {
+    margin: 5px 0 9px;
+  }
+  #controller #toggle {
+    width: 54px;
+  }
+  #webControls .extras {
+    margin-top: 9px;
+  }
+  #controller #title {
+    -webkit-line-clamp: 1;
+  }
+  #controller #part {
+    margin-top: 3px;
+  }
+  #controller #rateLabel {
+    margin: 8px 0 5px;
+  }
+}
+@media (max-width: 355px) {
+  #mediaHead,
+  #now.pickable {
+    gap: 7px;
+  }
+  #openList svg {
+    width: 17px;
+  }
+  .miniCover {
+    width: 62px;
+  }
+}
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 540px) {
+  .mobile
+    main:has(
+      #mediaView:not([hidden])
+        #controller:not([hidden])
+        #webControls:not([hidden])
+    ) {
+    max-width: 860px;
+    --gutter: 16px;
+    padding-inline: max(
+      16px,
+      env(safe-area-inset-left),
+      env(safe-area-inset-right)
+    );
+  }
+  #controller:has(#webControls:not([hidden])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1.1fr) minmax(0, 1fr);
+    column-gap: 16px;
+    align-items: center;
+  }
+  #controller #mediaHead {
+    margin: 0 0 4px;
+  }
+  #controller #mediaHead,
+  #controller #now {
+    gap: 7px;
+  }
+  #controller .miniCover {
+    width: 58px;
+  }
+  #controller #title {
+    font-size: 15px;
+    margin-top: 2px;
+  }
+  #controller #part {
+    font-size: 11px;
+    margin-top: 1px;
+  }
+  #controller #transport {
+    margin: 4px 0;
+  }
+  #controller #webControls {
+    grid-area: 1 / 2 / 4 / 3;
+  }
+  #controller #rateLabel {
+    display: none;
+  }
+  #controller #speeds {
+    margin-top: 10px;
+    gap: 4px;
+  }
+  #controller #speeds button {
+    font-size: 12px;
+  }
+  #controller .extras button {
+    gap: 4px;
+    font-size: 13px;
+  }
+}
+
+/* Keep the title, buttons and timeline stationary while waiting for the player. */
+@media (prefers-reduced-motion: no-preference) {
+  #now[aria-busy="true"] .miniCover::after {
+    position: absolute;
+    bottom: 0;
+    left: 0;
+    content: "";
+    height: 2px;
+    width: 45%;
+    background: var(--accent);
+    transform: translateX(-100%);
+    animation: handoff 1.25s ease-in-out 0.6s infinite;
+  }
+  @keyframes handoff {
+    to {
+      transform: translateX(230%);
+    }
+  }
+  .quickAdd[aria-busy="true"] {
+    animation: adding 0.85s ease-in-out 0.3s infinite alternate;
+  }
+  @keyframes adding {
+    to {
+      opacity: 0.9;
+    }
+  }
+}
+
+/* One reveal at a time. A full swipe never activates the destructive button. */
+.swipeItem {
+  position: relative;
+  overflow: hidden;
+  overflow: clip;
+  touch-action: pan-y pinch-zoom;
+  -webkit-touch-callout: none;
+  user-select: none;
+  -webkit-user-select: none;
+  --shift: 0px;
+}
+.swipeItem img {
+  -webkit-user-drag: none;
+}
+.swipeItem.revealed {
+  --shift: -80px;
+}
+.swipeItem > .rowMore,
+.swipeItem .deleteOne {
+  transform: translateX(var(--shift));
+  transition: transform 160ms ease-out;
+}
+.swipeItem .deleteOne {
+  position: absolute;
+  right: -74px;
+  width: 70px;
+  top: 9px;
+  bottom: 9px;
+  color: #ffc6b9;
+  border-radius: 14px;
+  background: #642e28;
+  font-weight: 600;
+  font-size: 15px;
+  padding: 0;
+  visibility: hidden;
+}
+.swipeItem.dragging .deleteOne,
+.swipeItem.revealed .deleteOne {
+  visibility: visible;
+}
+.swipeItem.dragging > * {
+  transition: none;
+  pointer-events: none;
+}
+.swipeItem .deleteOne[aria-busy] {
+  opacity: 0.58;
+}
+@media (prefers-reduced-motion: reduce) {
+  .swipeItem > .rowMore,
+  .swipeItem .deleteOne {
+    transition: none;
   }
 }

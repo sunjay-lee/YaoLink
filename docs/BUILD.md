@@ -35,14 +35,18 @@ bash android/build.sh
 unset KS_PASS
 ```
 
-产物默认写入 android/YaoLink.apk。发布前应将正式签名密钥放到你控制的密钥管理或离线备份中，并保留恢复流程。3.1.0 APK 沿用了 3.0.3 的签名证书，不附私钥。维护签名库及口令时必须单独保管并验证恢复流程。独立分发的分支请使用自己管理的签名和包名。更换签名无法直接覆盖同包名安装，卸载后需重新配对。也可用不同应用 ID 并行安装，注意清单中 Activity 类名与 Java 包的关系。
+产物默认写入 android/YaoLink.apk。发布前应将正式签名密钥放到你控制的密钥管理或离线备份中，并保留恢复流程。3.1.5 测试 APK 沿用了 3.1.4 的签名证书，不附私钥。维护签名库及口令时必须单独保管并验证恢复流程。独立分发的分支请使用自己管理的签名和包名。更换签名无法直接覆盖同包名安装，卸载后需重新配对。也可用不同应用 ID 并行安装，注意清单中 Activity 类名与 Java 包的关系。
 
 ## 回归
+
+本次自动化覆盖范围和真实网页操作的边界见[测试记录](TEST-3.1.5.md)。账号变更用例只对隔离数据执行。
 
 ```bash
 for f in tests/extension/*.cjs; do node "$f" || exit 1; done
 # 需要 Python Playwright 和 Chromium，可设置 CHROMIUM 为浏览器路径
 python tests/ui/playlist.py
+python tests/ui/fullscreen_switch.py
+python tests/ui/isolated_switch.py
 python tests/ui/desktop.py
 # 先将 YAOLINK_CONSCRYPT_JAR 与 ZXING 设为对应 JAR 绝对路径
 python tests/ui/paired_ui.py
@@ -51,12 +55,16 @@ bash tests/android/qr_batch.sh
 python tests/ui/app_ui.py android/YaoLink.apk
 python tests/ui/refresh_ui.py android/YaoLink.apk
 python tests/ui/batch_ui.py android/YaoLink.apk
+python tests/ui/quiet_ui.py android/YaoLink.apk
+python tests/ui/swipe_ui.py android/YaoLink.apk
 python tests/ui/long_ui.py android/YaoLink.apk
-# 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后两项在 Linux 串行占用 39825 和 39826。
+python tests/ui/queue_ui.py android/YaoLink.apk
+# 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后三项在 Linux 串行占用 39825 和 39826。
 ffmpeg -v error -f lavfi -i color=c=gray:s=160x90:r=4:d=100 -an -c:v libvpx /tmp/yaolink-test.webm
 python tests/ui/routes_probe.py /tmp/yaolink-test.webm
 python tests/ui/loopback_probe.py /tmp/yaolink-test.webm
 python tests/ui/autoplay_probe.py /tmp/yaolink-test.webm
+python tests/ui/queue_sources.py /tmp/yaolink-test.webm
 # JDK 21，keytool 和 Linux。测试仅绑定回环地址，需空闲的 39822 端口
 YAOLINK_INTEROP=1 go test -race -buildvcs=false -count=1 ./...
 ```
@@ -94,7 +102,10 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
     export YAOLINK_PREVIEW="$(mktemp -d)"
     python tests/ui/refresh_ui.py android/YaoLink.apk
     python tests/ui/batch_ui.py android/YaoLink.apk
+    python tests/ui/quiet_ui.py android/YaoLink.apk
+    python tests/ui/swipe_ui.py android/YaoLink.apk
     python tests/ui/readme_ui.py android/YaoLink.apk
+    python tests/ui/queue_ui.py android/YaoLink.apk
     python tests/ui/readme_art.py
 
 最后一步从暂存目录选取界面截图，并用网页排版生成封面。它仅覆盖 docs/images 中对应的 13 个 PNG。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。

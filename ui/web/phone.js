@@ -18,100 +18,38 @@ const permission = {
   ranking: "Ranking",
   folders: "Favorites",
   favorites: "Favorites",
-  later: "Later",
-  queue: "Queue",
   watchQueue: "Later",
 };
-const allowedLib = (k) =>
-  enhanced() &&
-  !!features[permission[k]] &&
-  (k !== "watchQueue" || features.Queue);
-const queuePage = (type) => type === "queue" || type === "watchQueue";
-let destination = localStorage.yaoAddTo === "account" ? "account" : "temp";
-let followQueue = localStorage.yaoFollow !== "off";
-let viewing = ""; // Browsing does not change the active transport or the default add target.
+
+const allowedLib = (k) => enhanced() && !!features[permission[k]];
+const queuePage = (type) => type === "watchQueue";
+const canAdd = () => allowedLib("watchQueue") && features.LaterWrite;
+const canRemove = () => allowedLib("watchQueue") && features.ManageLater;
 let collectionContext = null,
   selection = null,
-  tempPick = null;
-let folded = new Set();
-function accountTarget() {
-  return allowedLib("watchQueue") && destination === "account";
-}
-function setTarget(account, manual = true) {
-  if (account && !allowedLib("watchQueue")) return;
-  destination = account ? "account" : "temp";
-  localStorage.yaoAddTo = destination;
-  paintTarget();
-  if (manual)
-    toast("默认加入" + (account ? "稍后再看" : "临时队列") + "，不会切换播放");
-}
-function followPlayback(account) {
-  if (followQueue) setTarget(account, false);
-}
-function paintTarget() {
-  const t = source(),
-    account = accountTarget();
-  $("addTarget").hidden = !allowedLib("watchQueue") || !key;
-  $("followPref").hidden = !allowedLib("watchQueue");
-  $("autoQueue").checked = followQueue;
-  $("followSwitch").setAttribute("aria-pressed", String(followQueue));
-  $("toTemp").setAttribute("aria-pressed", String(!account));
-  $("toWatch").setAttribute("aria-pressed", String(!!account));
-  for (const [name, mode] of [
-    ["toTemp", "temp"],
-    ["toWatch", "account"],
-  ]) {
-    const on = t?.QueueActive && (t.QueueMode || "temp") === mode;
-    $(name).classList.toggle("audible", !!on);
-    $(name).title = (on ? "正在播放 · " : "") + "点击更改添加目标";
-  }
-  text(
-    "tempN",
-    t?.TempCount ?? (t?.QueueMode === "account" ? "" : (t?.Count ?? "")),
-  );
-  text(
-    "watchN",
-    t?.WatchKnown ? t.WatchCount : t?.QueueMode === "account" ? t.Count : "",
-  );
-  for (const btn of $("rows").querySelectorAll(".quickAdd")) {
-    const wanted = account;
-    if (btn.dataset.kind !== (wanted ? "addLater" : "enqueue"))
-      applyDestination(btn, wanted);
-  }
-  if (listData) seriesBar();
-}
-function setFollow(on) {
-  followQueue = on;
-  localStorage.yaoFollow = on ? "on" : "off";
-  paintTarget();
-  toast(on ? "下次从队列点播时自动跟随" : "已固定添加目标");
-}
-$("toTemp").onclick = () => setTarget(false);
-$("toWatch").onclick = () => setTarget(true);
-$("followSwitch").onclick = () => setFollow(!followQueue);
-$("autoQueue").onchange = (e) => setFollow(e.target.checked);
-function markSource(account) {
-  $("useLocal").setAttribute("aria-pressed", String(!account));
-  $("useAccount").setAttribute("aria-pressed", String(account));
-}
-$("useLocal").onclick = () => loadLib("queue");
-$("useAccount").onclick = () => loadLib("watchQueue");
+  watchPick = null,
+  revealed = null,
+  gesture = null,
+  lastDeleteTap = null,
+  swallowTap = false;
 $("playAll").onclick = () => {
   if (
     !queuePage(lib?.type) ||
     !lib.rows?.length ||
-    !features.Auto ||
     lib.busy ||
-    selecting
+    lib.failed ||
+    $("watchQuery").value.trim() ||
+    selecting ||
+    watchPick
   )
     return;
-  playCard(lib.rows[0], lib.type);
+  playCard(lib.rows[0], "watchQueue");
 };
 const feeds = {
   control: [],
   discover: ["recommend", "popular", "ranking", "search"],
-  mine: ["history", "folders", "later", "updates"],
-  queue: ["queue"],
+  mine: ["history", "folders", "updates"],
+  queue: ["watchQueue"],
 };
 let standbyTabs = [],
   extensionOnline = false,
@@ -127,22 +65,6 @@ function source() {
     all[0]
   );
 }
-function drawSource() {
-  const opts = sources();
-  const rows = opts.map((t, i) => [
-    (t.Standby ? "新建 B 站播放页" : t.Title) +
-      (opts.length > 1 ? "  ·  " + (i + 1) : ""),
-    t.ID,
-  ]);
-  const picker = $("dest");
-  if (picker.dataset.ids !== JSON.stringify(rows)) {
-    picker.replaceChildren(...rows.map(([label, id]) => new Option(label, id)));
-    picker.dataset.ids = JSON.stringify(rows);
-  }
-  picker.value = source()?.ID || "";
-  $("browsePick").hidden =
-    !rows.length || (!source()?.Standby && rows.length <= 1);
-}
 let route = "control",
   cursors = [];
 function mountList(inline) {
@@ -157,21 +79,8 @@ function mountList(inline) {
   }
 }
 function drawPortal() {
-  const v = current();
-  const ready = !!source();
-  text("liveTitle", v?.Title || (ready ? "今天看点什么？" : "媒体遥控"));
-  text(
-    "liveState",
-    v
-      ? (v.Paused ? "已暂停" : "播放中") +
-          " · " +
-          time(v.Time) +
-          " / " +
-          time(v.Duration)
-      : ready
-        ? "从手机直接点播"
-        : "Windows 系统媒体键",
-  );
+  text("liveTitle", "媒体遥控");
+  text("liveState", enhanced() ? "发现视频 · 播放与选集" : "播放、音量与全屏");
   text("hostLabel", nativeApp ? YaoNative.host() : location.hostname);
   text(
     "fileInfo",
@@ -185,7 +94,7 @@ function drawPortal() {
   $("mode").hidden = !features.Advanced || !key || place !== "media";
   $("portalShortcuts").hidden = !enhanced();
   $("sideMine").hidden = $("sideDiscover").hidden = !enhanced();
-  $("sideQueue").hidden = !allowedLib("queue");
+  $("sideQueue").hidden = !allowedLib("watchQueue");
   $("remote").classList.toggle("hasDock", place === "media" && enhanced());
 }
 function placePage(next, record = true) {
@@ -253,12 +162,12 @@ function paintPage() {
     if (b.dataset.view === route) b.setAttribute("aria-current", "page");
     else b.removeAttribute("aria-current");
   }
-  $("playerChoice").hidden = !remote;
-  $("queueBtn").hidden = !features.Queue;
-  paintTarget();
-  const count = source()?.Count || 0;
-  text("queueName", count);
-  $("queueName").hidden = !count || !features.Queue;
+
+  $("queueBtn").hidden = !allowedLib("watchQueue");
+  const src = source(),
+    count = src?.WatchKnown ? src.WatchCount : src?.WatchTotal;
+  text("queueName", count || "");
+  $("queueName").hidden = !count || !allowedLib("watchQueue");
 }
 function navigate(page) {
   $("toast").hidden = true;
@@ -270,18 +179,18 @@ function navigate(page) {
   if (page === "control") return;
   text(
     "pageTitle",
-    { discover: "发现", mine: "我的", queue: "播放队列" }[page],
+    { discover: "发现", mine: "我的", queue: "稍后再看" }[page],
   );
   $("queueControls").hidden = true;
   $("rankArea").hidden = true;
   const types = feeds[page].filter(allowedLib);
   for (const b of document.querySelectorAll("[data-feed]"))
     b.hidden = !types.includes(b.dataset.feed);
-  drawSource();
+
   activeSource = source()?.ID || "";
   const missing = !activeSource;
   $("retrySource").hidden = !missing || !types.length;
-  $("browsePick").hidden ||= !types.length;
+
   $("searchBox").hidden = missing || !types.includes("search");
   $("libraryBar").hidden =
     missing || !types.some((k) => k !== "search") || page === "queue";
@@ -293,7 +202,7 @@ function navigate(page) {
         ? "此页功能未开放。请在电脑「媒体设置」的「内容来源」中勾选所需项目。"
         : "" +
             (!extensionOnline
-              ? "尚未连接浏览器扩展。请保持电脑浏览器运行，并在「媒体设置」导出、重新加载 3.1.0 扩展。"
+              ? "尚未连接浏览器扩展。请保持电脑浏览器运行，并在「媒体设置」导出、重新加载 3.1.5 扩展。"
               : !features.Standby
                 ? "电脑已关闭「无视频时允许手机点播」。请开启该项，或选择已接入的 B 站播放器。"
                 : "浏览器已连接，但扩展未报告浏览能力。请在电脑管理页检查版本，重新加载扩展并刷新已有的 B 站页面。") +
@@ -304,13 +213,7 @@ function navigate(page) {
   mountList(true);
   if (page === "queue") {
     $("queueControls").hidden = false;
-    $("queueSources").hidden = !allowedLib("watchQueue");
-    const active = source()?.QueueActive ? source().QueueMode : destination;
-    loadLib(
-      allowedLib("watchQueue") && (viewing || active) === "account"
-        ? "watchQueue"
-        : "queue",
-    );
+    loadLib("watchQueue");
     return;
   }
   if (types[0] === "search") {
@@ -376,6 +279,25 @@ const bar = (el, value) => {
   el.style.setProperty("--fill", (100 * value) / (Number(el.max) || 1) + "%");
 };
 const current = () => tabs.find((s) => s.ID === selected);
+// Keep the last rendered frame during a hand-off. Commands still use the live tab.
+const stepping = new Set();
+let paintedId = "",
+  followTimer,
+  pollAgain = false;
+const inTransition = (id) =>
+  !!id && (stepping.has(id) || changing?.id === id || !!moving[id]);
+function markTransition() {
+  const busy = inTransition(selected || "system");
+  $("now").setAttribute("aria-busy", String(busy));
+  for (const b of document.querySelectorAll(
+    "#transport [data-act=prev],#transport [data-act=next]",
+  ))
+    b.disabled = busy;
+}
+function syncNow() {
+  if (working) pollAgain = true;
+  else poll();
+}
 function connection(ok) {
   online = ok;
   text(
@@ -399,6 +321,9 @@ function connection(ok) {
 }
 function clearKey() {
   placePage("start", false);
+  paintedId = "";
+  stepping.clear();
+  clearTimeout(followTimer);
   $("side").close();
   changing = null;
   features = {};
@@ -416,6 +341,14 @@ function clearKey() {
   connection(false);
 }
 function draw() {
+  markTransition();
+  if (
+    inTransition(selected) &&
+    !current()?.Ready &&
+    paintedId === selected &&
+    route === "control"
+  )
+    return;
   const v = current(),
     web = !!v,
     bili = v?.Site === "哔哩哔哩";
@@ -441,7 +374,6 @@ function draw() {
       navigate(route);
       return;
     }
-    drawSource();
   }
   paintPage();
   $("volBar").hidden =
@@ -454,25 +386,33 @@ function draw() {
   if (!web && source()?.Notice && !moving[source().ID])
     text("hint", source().Notice);
   $("sysControls").hidden = web || !features.System;
-  const q = queueTarget();
-  const queued = !!q;
-  $("transport").hidden = !web && !features.System && !queued;
-  $("toggle").hidden = !web && !features.System;
-  $("queueStatus").hidden = !queued || !enhanced();
-  if (q?.QueueMode === "account")
-    text("queueStatus", "稍后再看 · " + q.Count + " 条  ›");
-  else if (q)
-    text(
-      "queueStatus",
-      (q.QueueActive ? "队列播放" : "播放队列") +
-        " · 待播 " +
-        (q.Count || 0) +
-        " 条  ›",
-    );
+
+  const queued = !!v?.NativeWatch && allowedLib("watchQueue");
+  $("transport").hidden = $("toggle").hidden = !web && !features.System;
+  paintedId = v?.ID || "";
+  const cover = $("cover");
+  const url =
+    features.Covers &&
+    /^https:\/\/([a-z0-9-]+\.)+(hdslb\.com|biliimg\.com)\/bfs\//i.test(v?.Cover)
+      ? v.Cover
+      : "";
+  if ((cover.dataset.src || "") !== url) {
+    cover.dataset.src = url;
+    cover.hidden = true;
+    if (url) {
+      cover.onload = () => {
+        if (cover.dataset.src === url) cover.hidden = false;
+      };
+      cover.onerror = () => {
+        cover.hidden = true;
+      };
+      cover.src = url;
+    } else cover.removeAttribute("src");
+  }
   if (
     queuePage(lib?.type) &&
     !sheet.open &&
-    !tempPick &&
+    !watchPick &&
     lib.rows &&
     source()?.QueueRevision !== undefined &&
     lib.revision < source().QueueRevision &&
@@ -483,14 +423,10 @@ function draw() {
     !lib.failed
   ) {
     loadLib(
-      lib.type,
-      1,
+      "watchQueue",
+      lib.page,
       null,
-      lib.type === "watchQueue"
-        ? source()?.WatchKnown
-          ? "watchView"
-          : "watchQueue"
-        : "queue",
+      source().WatchKnown ? "watchView" : "watchQueue",
     );
   }
   $("transport").classList.toggle("sys", !web);
@@ -500,8 +436,8 @@ function draw() {
       const previous = b.dataset.act === "prev";
       const label = queued
         ? previous
-          ? "队列上一条"
-          : "队列下一条"
+          ? "稍后再看上一条"
+          : "稍后再看下一条"
         : previous
           ? "上一集"
           : "下一集";
@@ -536,10 +472,12 @@ function draw() {
   }
   const subtitle =
     bili && v.PartTitle && v.PartTitle !== v.Title ? v.PartTitle : "";
-  $("part").hidden = !subtitle && !changing && !moving[selected];
-  text("part", changing || moving[selected] ? "正在切换…" : subtitle);
+  $("part").hidden = !subtitle;
+  text("part", subtitle);
   if (
     !collectionContext &&
+    !selecting &&
+    !inTransition(selected) &&
     $("sheet").open &&
     listData &&
     v?.Media !== listData.source
@@ -549,7 +487,16 @@ function draw() {
   }
   text(
     "site",
-    web ? v.Site + "  /  " + (v.Paused ? "已暂停" : "播放中") : "WINDOWS",
+    web
+      ? (queued
+          ? "稍后再看" +
+            (v.WatchIndex && v.WatchTotal
+              ? " " + v.WatchIndex + "/" + v.WatchTotal
+              : "")
+          : v.Site) +
+          " · " +
+          (v.Paused ? "已暂停" : "播放中")
+      : "Windows",
   );
   $("toggle").innerHTML = web
     ? icon(v.Paused ? "play" : "pause")
@@ -578,6 +525,7 @@ async function poll() {
     if (key !== before) return;
     if (JSON.stringify(features) !== JSON.stringify(d.features)) {
       if (sheet.open || route !== "control") closeList();
+      paintedId = "";
       features = d.features;
     }
     myDevice = d.self;
@@ -599,9 +547,7 @@ async function poll() {
       preferred = "";
     if (!features.System && selected === "system") selected = "";
     drawPortal();
-    if (selected && moving[selected] && !current()) {
-      text("part", "正在载入视频…");
-      $("part").hidden = false;
+    if ((stepping.has(selected) || moving[selected]) && !current()) {
       connection(true);
       return;
     }
@@ -614,8 +560,6 @@ async function poll() {
         toast("未能确认切换结果，请检查电脑播放页");
       } else if (!current()) {
         connection(true);
-        text("part", "正在等待新视频…");
-        $("part").hidden = false;
         return;
       } else if (
         current().Media === changing.target &&
@@ -630,19 +574,26 @@ async function poll() {
       selected = tabs.find((t) => !t.Paused)?.ID || tabs[0]?.ID || "";
       if (!standbyTabs.length) toast("原视频已断开，请检查电脑端页面");
     }
+
     const list = [
       ...tabs.map((x) => [x.Title, x.ID]),
-      ...(features.System
-        ? [["Windows 系统媒体键", "system"]]
-        : tabs.length
-          ? []
-          : [["请打开网页视频", ""]]),
+      ...(enhanced()
+        ? standbyTabs.map((x, i) => [
+            "新建 B 站播放页" + (standbyTabs.length > 1 ? " " + (i + 1) : ""),
+            x.ID,
+          ])
+        : []),
+      ...(features.System ? [["Windows 系统媒体键", "system"]] : []),
     ];
+    $("playerChoice").hidden = list.length <= 1;
     if (target.dataset.list !== JSON.stringify(list)) {
       target.replaceChildren(...list.map(([t, id]) => new Option(t, id)));
       target.dataset.list = JSON.stringify(list);
     }
-    target.value = selected || (features.System ? "system" : "");
+    target.value =
+      preferred ||
+      selected ||
+      (features.System ? "system" : list[0]?.[1] || "");
     text(
       "hint",
       tabs.length
@@ -667,31 +618,27 @@ async function poll() {
     }
   } finally {
     working = false;
+    markTransition();
+    clearTimeout(followTimer);
+    if (pollAgain) {
+      pollAgain = false;
+      queueMicrotask(poll);
+    } else if (online && key && !document.hidden && inTransition(selected)) {
+      followTimer = setTimeout(poll, 240);
+    }
   }
 }
-// The destination for transport keys always follows the selected player.
-// Only fall back to a waiting Bilibili tab if no player is selected.
-function queueTarget() {
-  const t = selected ? current() : source();
-  return features.Queue && t?.LibraryCap && (t.QueueActive || t.Count)
-    ? t
-    : null;
-}
-$("queueStatus").onclick = () => {
-  viewing = queueTarget()?.QueueMode || "temp";
-  if (queueTarget()) preferred = queueTarget().ID;
-  navigate("queue");
-};
 async function send(Action, Value = 0) {
   if (!online) {
     toast("等待重新连接");
     return;
   }
   const step = ["prev", "next"].includes(Action);
-  const ID = selected || (step && queueTarget()?.ID) || "system";
-  if (step && (moving[ID] || changing)) {
-    toast("正在切换视频，请稍候");
-    return;
+  const ID = selected || "system";
+  if (step && inTransition(ID)) return;
+  if (step) {
+    stepping.add(ID);
+    markTransition();
   }
   const full = Action === "fullscreen";
   if (full) {
@@ -700,17 +647,26 @@ async function send(Action, Value = 0) {
   }
   try {
     const result = await api("cmd", { ID, Action, Value }, key);
-    if (step && result?.opened && key && (!selected || selected === ID)) {
+    if (
+      step &&
+      key &&
+      (!selected || selected === ID) &&
+      (result?.opened || (current()?.NativeWatch && !result?.target))
+    ) {
       selected = preferred = ID;
       moving[ID] = true;
     }
     if (result?.target && ID === selected) track(ID, result);
-    if (ID === "system") toast("已发送系统媒体键");
-    else poll();
+    if (ID !== "system") syncNow();
   } catch (e) {
-    toast(message(e));
+    if (!(step && e.code === 409 && e.message === "正在切换视频，请稍候"))
+      toast(message(e));
     if (e.code === 401) nativeApp ? appRevoked() : clearKey();
   } finally {
+    if (step) {
+      stepping.delete(ID);
+      markTransition();
+    }
     if (full) $("full").disabled = false;
   }
 }
@@ -737,9 +693,6 @@ for (const speed of [0.5, 1, 1.25, 1.5, 2, 3]) {
   b.textContent = speed + "×";
   $("speeds").append(b);
 }
-document.querySelector(".wave").innerHTML = [14, 23, 35, 18, 31, 44, 28, 15, 23]
-  .map((n) => '<b style="height:' + n + 'px"></b>')
-  .join("");
 $("remote").onclick = (e) => {
   const b = e.target.closest("button[data-act]");
   if (b) send(b.dataset.act, Number(b.dataset.n || 0));
@@ -747,6 +700,14 @@ $("remote").onclick = (e) => {
 target.onchange = () => {
   changing = null;
   closeList();
+
+  const idle = standbyTabs.find((t) => t.ID === target.value);
+  if (idle) {
+    preferred = idle.ID;
+    navigate("discover");
+    toast("选择视频后将在电脑新建播放页");
+    return;
+  }
   selected = target.value;
   preferred = "";
   draw();
@@ -798,10 +759,6 @@ $("retrySource").onclick = async () => {
   await poll();
   if (old === route && !source()) navigate(old);
 };
-$("dest").onchange = () => {
-  preferred = $("dest").value;
-  navigate(route);
-};
 $("goDiscover").onclick = () => navigate("discover");
 const code = location.hash.slice(1);
 if (code) history.replaceState(null, "", location.pathname);
@@ -824,8 +781,7 @@ window.addEventListener("hashchange", () => {
 
 function track(id, r) {
   changing = { ...r, id, deadline: Date.now() + 20000 };
-  text("part", "正在切换…");
-  $("part").hidden = false;
+  markTransition();
 }
 async function finishChange(task, v) {
   const same = () =>
@@ -867,15 +823,18 @@ async function finishChange(task, v) {
   } finally {
     if (changing === task) {
       changing = null;
-      poll();
+      syncNow();
     }
   }
 }
 const sheet = $("sheet");
 function closeList() {
+  resetSwipe();
   collectionContext = null;
   selection = null;
-  tempPick = null;
+
+  watchPick = null;
+  $("watchQuery").value = "";
   $("removeTools").hidden = true;
   $("groupTools").hidden = true;
   $("sheetTarget").hidden = true;
@@ -911,14 +870,14 @@ function showStatus(s) {
   if (
     route !== "control" &&
     s &&
+    !s.startsWith("正在") &&
     $("listStatus").getBoundingClientRect().bottom < 70
   )
     toast(s);
 }
 async function openList(related = null) {
   if (!features.Lists || selecting) return;
-  if (changing || moving[related?.id || selected] || moving[selected])
-    return toast("请等待视频切换完成");
+  if (inTransition(related?.id || selected)) return;
   const v = related?.id
     ? sources().find((t) => t.ID === related.id)
     : current();
@@ -1000,35 +959,26 @@ function dismissList() {
   }
   requestAnimationFrame(() => window.scrollTo(0, back.scroll));
 }
+
 function seriesBar() {
   const group = listData?.[kind] || [],
-    on = group.some((r) => r.key === listData.source);
-  const show = !!(features.Series && allowedLib("queue") && group.length >= 2);
+    show = group.length >= 2;
+  const canManage = features.Series && (canAdd() || canRemove());
   $("seriesBar").hidden = !show || !!selection;
-  $("groupTools").hidden = !show || !selection;
+  $("groupTools").hidden = !selection;
   $("sheetTarget").hidden = !show;
   if (!show) return;
-  const label = accountTarget() ? "稍后再看" : "临时队列";
-  $("seriesButton").hidden = !features.Auto || !on;
-  $("groupPlay").hidden = !features.Auto;
-  const filtered = !!$("query").value.trim();
-  text("groupPlus", filtered ? "＋ 匹配" : "＋ 全部");
-  $("groupPlus").setAttribute(
-    "aria-label",
-    (filtered ? "将匹配项" : "全部") + "加入" + label,
-  );
-  $("groupPlus").title = $("groupPlus").getAttribute("aria-label");
-  text("swapDest", label + (allowedLib("watchQueue") ? " ⇄" : ""));
-  $("swapDest").disabled = !allowedLib("watchQueue");
+  text("groupPlay", kind === "parts" ? "从 P1 播放" : "播放合集");
+  $("groupPlus").hidden = !canManage || !canAdd();
+  $("pickRows").hidden = !canManage;
+  $("plusSel").hidden = !canAdd();
+  $("minusSel").hidden = !canRemove();
+  text("groupPlus", $("query").value.trim() ? "＋ 匹配项" : "＋ 稍后再看");
   text(
     "seriesLabel",
     selection
-      ? "已选 " +
-          selection.size +
-          " / " +
-          group.length +
-          " · 移除仅影响所选队列"
-      : "连播使用临时队列 · 管理可多选",
+      ? "稍后再看 · 已选 " + selection.size + " 项，分 P 按整稿操作"
+      : "连播顺序由电脑上的 B 站播放器控制",
   );
   if (selection) {
     const match = collectionMatches(),
@@ -1041,13 +991,8 @@ function seriesBar() {
   }
   $("minusSel").disabled = $("plusSel").disabled = !selection?.size;
 }
-$("seriesButton").onclick = () =>
-  choose(
-    listData[kind].find((x) => x.key === listData.source) || listData[kind][0],
-    true,
-  );
-$("groupPlay").onclick = () => choose(listData[kind][0], true);
-$("swapDest").onclick = () => setTarget(!accountTarget(), false);
+
+$("groupPlay").onclick = () => choose(listData[kind][0]);
 $("pickRows").onclick = () => {
   selection = new Set();
   seriesBar();
@@ -1168,9 +1113,7 @@ function drawRows(locate = false) {
       return;
     }
     row.onclick = () => choose(r);
-    fragment.append(
-      allowedLib("queue") ? withOptions(row, r, "playlist") : row,
-    );
+    fragment.append(canAdd() ? withOptions(row, r, "playlist") : row);
   });
   seriesBar();
   showStatus(count ? "" : "没有匹配的集数");
@@ -1181,10 +1124,11 @@ function drawRows(locate = false) {
       if (active.isConnected) active.scrollIntoView({ block: "center" });
     });
 }
-async function choose(row, startSeries = false) {
+async function choose(row) {
   if (selecting || !listData) return;
   const id = listPlayer(),
     source = listData.source;
+  if (inTransition(id)) return;
   if (!collectionContext && source !== current()?.Media) {
     dismissList();
     toast("视频已变化，请重新打开列表");
@@ -1194,33 +1138,23 @@ async function choose(row, startSeries = false) {
   const before = requestID;
   $("rows").classList.add("locked");
   try {
-    const payload = startSeries
-      ? {
-          ID: id,
-          Action: "seriesStart",
-          Origin: kind,
-          Item: source,
-          Start: row.key,
-        }
-      : collectionContext
+    const payload =
+      collectionContext || (current()?.NativeWatch && enhanced())
         ? { ID: id, Action: "openItem", Origin: "playlist", Item: row.key }
         : { ID: id, Action: "pick", Source: source, Item: row.key };
     const r = await api("cmd", payload, key);
     if (r?.opened && key) {
       selected = preferred = id;
-      if (startSeries) {
-        followPlayback(false);
-        viewing = "temp";
-      }
     }
     if (id === selected && r?.opened && key) {
       if (before === requestID) closeList();
       moving[id] = true;
-      poll();
+      markTransition();
+      syncNow();
     } else if (id === selected && r?.target && key) {
       track(id, r);
       if (before === requestID) closeList();
-      poll();
+      syncNow();
     }
   } catch (e) {
     if (before === requestID) showStatus(message(e));
@@ -1319,6 +1253,10 @@ async function refreshCurrent() {
     return;
   }
   if (place === "media" && route !== "control" && lib) {
+    if (watchPick) {
+      toast("请先取消多选再刷新，避免丢失选择");
+      return;
+    }
     await loadLib(
       lib.type,
       ["watchQueue", "history", "ranking", "updates"].includes(lib.type)
@@ -1346,8 +1284,7 @@ async function refreshCurrent() {
     }
     if (view !== requestID) return;
     if (place === "media" && route !== "control" && !lib) navigate(route);
-    else if (online) toast("已刷新");
-    else toast("等待重新连接");
+    else if (!online) toast("等待重新连接");
   } finally {
     if (view === requestID) $("reloadLib").disabled = false;
   }
@@ -1363,10 +1300,6 @@ function flipPage(dir) {
 }
 $("prevPage").onclick = () => flipPage(-1);
 $("nextPage").onclick = () => flipPage(1);
-$("clearQ").onclick = async () => {
-  if (!confirm("清空临时队列的待播项和回退记录？不会改动稍后再看。")) return;
-  await queueAction("clear");
-};
 function cancelChoice() {
   $("choices").replaceChildren();
   $("choice").hidden = true;
@@ -1375,14 +1308,6 @@ function cancelChoice() {
   if (lib) lib.chosen = false;
 }
 $("cancelChoice").onclick = cancelChoice;
-function applyDestination(btn, account) {
-  btn.dataset.kind = account ? "addLater" : "enqueue";
-  const label = account ? "稍后再看" : "临时队列";
-  btn.textContent = "＋";
-  btn.setAttribute("aria-label", "加入" + label);
-  btn.title =
-    account && !features.LaterWrite ? "请在电脑端开启添加权限" : "加入" + label;
-}
 function withOptions(row, r, origin) {
   const wrap = el("div", "rowMore"),
     btn = el("button", "options");
@@ -1390,29 +1315,32 @@ function withOptions(row, r, origin) {
   btn.innerHTML = icon("more");
   btn.onclick = () => optionsFor(r, origin);
   wrap.append(row);
-  if (!queuePage(origin) && allowedLib("queue")) {
-    const quick = el("button", "quickAdd");
-    quick.dataset.origin = origin;
-    applyDestination(quick, accountTarget());
-    bindPlus(quick, async (account) => {
-      if (account && origin === "later") {
-        showStatus("已在稍后再看中");
-        return;
-      }
-      if (account && !features.LaterWrite) {
-        showStatus("请先在电脑「队列与播放器」允许添加到稍后再看");
-        return;
-      }
-      await queueAction(account ? "addLater" : "enqueue", r, origin);
-    });
+
+  if (!queuePage(origin) && canAdd()) {
+    const quick = el("button", "quickAdd", "＋");
+    quick.dataset.kind = "addLater";
+    quick.setAttribute("aria-label", "加入稍后再看");
+    quick.title = "加入稍后再看";
+    quick.onclick = async () => {
+      if (selecting || quick.disabled) return;
+      quick.disabled = true;
+      quick.setAttribute("aria-busy", "true");
+      if (await addWatch(r, origin)) {
+        quick.textContent = "✓";
+        quick.title = "已加入稍后再看";
+        quick.setAttribute("aria-label", quick.title);
+      } else quick.disabled = false;
+      quick.removeAttribute("aria-busy");
+    };
     const tools = el("div", "cardActions");
     tools.append(quick, btn);
     wrap.append(tools);
   } else wrap.append(btn);
+  if (queuePage(origin) && canRemove() && !lib.failed) return swipeRow(wrap, r);
   return wrap;
 }
 function optionsFor(r, origin) {
-  if (lib?.failed && queuePage(origin)) return toast("请先刷新队列");
+  if (lib?.failed && queuePage(origin)) return toast("请先刷新列表");
   if (lib) lib.chosen = true;
   $("choice").hidden = false;
   $("paging").hidden = true;
@@ -1434,37 +1362,18 @@ function optionsFor(r, origin) {
     add("立即播放", () =>
       origin === "playlist" ? choose(r) : playCard(r, origin),
     );
-  if (features.Lists && origin !== "playlist" && allowedLib("queue"))
+
+  if (features.Lists && origin !== "playlist")
     add("查看合集 / 分 P", () => openList({ id: lib.id, row: r, origin }));
-  if (origin === "queue") {
-    add("下移", () => queueAction("moveDown", r, origin));
-    add("上移", () => queueAction("moveUp", r, origin));
-    add("移除", () => queueAction("removeItem", r, origin));
-    if (features.LaterWrite && allowedLib("watchQueue"))
-      add("加入稍后再看", () => queueAction("addLater", r, origin));
-  } else if (allowedLib("queue")) {
-    const account = source()?.QueueMode === "account";
-    if (origin !== "watchQueue")
-      add(account ? "下一条临时插播" : "下一条播放", () =>
-        queueAction("insert", r, origin),
-      );
-    add("加入临时队列", () => queueAction("enqueue", r, origin));
-    if (
-      !["later", "watchQueue"].includes(origin) &&
-      features.LaterWrite &&
-      allowedLib("watchQueue")
-    )
-      add("加入稍后再看", () => queueAction("addLater", r, origin));
-  }
+  if (queuePage(origin) && canRemove())
+    add("从稍后再看移除", () => removeWatch([r]));
 }
 async function playCard(r, origin, action) {
   if (selecting || !lib?.id || !allowedLib(origin)) return;
-  if (queuePage(origin) && lib.failed) return toast("列表尚未核对，请先刷新");
+  const watch = queuePage(origin);
+  if (watch && lib.failed) return toast("列表尚未核对，请先刷新");
   const id = lib.id;
-  if (moving[id]) {
-    toast("正在打开视频，请稍候");
-    return;
-  }
+  if (inTransition(id)) return;
   selecting = true;
   try {
     await api(
@@ -1473,32 +1382,25 @@ async function playCard(r, origin, action) {
         ID: id,
         Action:
           action ||
-          (origin === "watchQueue"
+          (watch
             ? "playWatch"
-            : origin === "queue"
-              ? "playQueued"
-              : origin === "history" && features.Resume
-                ? canResume(r)
-                  ? "resumeItem"
-                  : "restartItem"
-                : "openItem"),
+            : origin === "history" && features.Resume
+              ? canResume(r)
+                ? "resumeItem"
+                : "restartItem"
+              : "openItem"),
         Item: r.key,
         Origin: origin,
       },
       key,
     );
     if (key) {
-      if (queuePage(origin)) {
-        viewing = origin === "watchQueue" ? "account" : "temp";
-        followPlayback(origin === "watchQueue");
-      }
       selected = id;
       preferred = id;
       moving[id] = true;
-      if (!current()) toast("正在电脑浏览器打开视频…");
       closeList();
       draw();
-      poll();
+      syncNow();
     }
   } catch (e) {
     showStatus(message(e));
@@ -1506,8 +1408,9 @@ async function playCard(r, origin, action) {
     selecting = false;
   }
 }
-async function queueAction(action, r = {}, origin = "queue") {
-  if (selecting || !allowedLib("queue")) return;
+
+async function addWatch(r, origin) {
+  if (selecting || !canAdd()) return false;
   const view = requestID;
   selecting = true;
   try {
@@ -1515,38 +1418,23 @@ async function queueAction(action, r = {}, origin = "queue") {
       "cmd",
       {
         ID: origin === "playlist" ? listPlayer() : lib?.id,
-        Action: action,
-        Item: r.key || "",
+        Action: "addLater",
+        Item: r.key,
         Origin: origin,
       },
       key,
     );
-    if (view !== requestID) return;
-    if (action === "addLater") {
-      if (!d?.verified)
-        throw Object.assign(Error("未确认添加结果，请刷新稍后再看"), {
-          code: 409,
-        });
-      showStatus("已同步到 B 站稍后再看");
-    } else if (d.duplicate) showStatus("已在临时队列中");
-    else if (lib?.type === "queue" && origin === "queue") renderLibrary(d);
-    else if (d.inserted) showStatus("已设为下一条临时插播，账号顺序不变");
-    else {
-      showStatus(
-        (action === "insert" ? "已设为下一条" : "已加入临时队列") +
-          " · 共 " +
-          d.count +
-          " 条",
+    if (view !== requestID) return false;
+    if (!d?.verified)
+      throw Object.assign(
+        Error("添加结果尚未确认，请稍后查看列表，勿重复提交"),
+        { code: 409 },
       );
-    }
-    poll();
+    syncNow();
+    return true;
   } catch (e) {
-    if (view === requestID)
-      showStatus(
-        action === "addLater" && (!e.code || e.code >= 500)
-          ? "添加结果未知，请刷新稍后再看后核对"
-          : message(e),
-      );
+    if (view === requestID) (sheet.open ? showStatus : toast)(message(e));
+    return false;
   } finally {
     selecting = false;
   }
@@ -1555,30 +1443,26 @@ async function loadLib(type, page = 1, folder = null, command = type) {
   if (!allowedLib(type) || !source() || route === "control") return;
   const sameWatch =
     queuePage(type) && lib?.type === type && lib.id === source().ID;
-  if (!sameWatch) folded.clear();
-  if (tempPick) {
-    tempPick = null;
-    $("removeTools").hidden = true;
-  }
+
+  if (!sameWatch) $("watchQuery").value = "";
+  watchPick = null;
+  $("removeTools").hidden = true;
   const oldScroll = window.scrollY;
   const oldPage = sameWatch ? lib.page : 1;
   const anchor = sameWatch ? lib.display?.[0]?.key : source().Media;
+  resetSwipe();
   startFeed(type);
+
   if (queuePage(type)) {
-    markSource(type === "watchQueue");
+    $("queueActions").hidden = false;
     $("manageQ").hidden = true;
+    $("playAll").hidden = !!$("watchQuery").value.trim();
     $("playAll").disabled = true;
-    $("useAccount").disabled = $("useLocal").disabled = true;
-    text("orderHelp", "正在读取…");
-    text("syncHint", type === "watchQueue" ? "正在同步 B 站账号列表…" : "");
+    $("watchQuery").disabled = true;
+    text("syncHint", "正在同步 B 站列表…");
   }
   if (page === 1) cursors = [];
 
-  if (changing || moving[source().ID]) {
-    navigate("control");
-    toast("正在切换视频，请稍候");
-    return;
-  }
   const id = source().ID,
     view = ++requestID;
   const filter =
@@ -1613,7 +1497,7 @@ async function loadLib(type, page = 1, folder = null, command = type) {
   $("rows").replaceChildren();
   $("libTools").hidden = false;
   $("foldersBack").hidden = type !== "favorites";
-  $("clearQ").hidden = true;
+
   text("libInfo", "");
   text(
     "sheetTitle",
@@ -1624,8 +1508,7 @@ async function loadLib(type, page = 1, folder = null, command = type) {
         ranking: "排行榜",
         history: "历史记录",
         folders: "我的收藏夹",
-        later: "稍后再看",
-        queue: "播放队列",
+        watchQueue: "稍后再看",
       }[type],
   );
   showStatus("正在读取…");
@@ -1649,28 +1532,12 @@ async function loadLib(type, page = 1, folder = null, command = type) {
     );
     if (view !== requestID || !lib || !allowedLib(type)) return;
     if (queuePage(type)) {
-      if (type === "watchQueue") {
-        lib.stamp = d.synced ? new Date(d.synced * 1000) : new Date();
-      }
-      const rows = type === "queue" ? queueRows(d.rows || []) : d.rows || [];
-      const index = rows.findIndex((r) => r.key === anchor);
-      lib.page =
-        index >= 0
-          ? Math.floor(index / 20) + 1
-          : Math.max(1, Math.min(oldPage, Math.ceil(rows.length / 20)));
-      const which = type === "watchQueue" ? "account" : "temp";
-      viewing = which;
-      const currentSource = source();
-      if (currentSource && currentSource.ID === id) {
-        if (which === "account") {
-          currentSource.WatchKnown = true;
-          currentSource.WatchCount = d.rows?.length || 0;
-        } else currentSource.TempCount = d.rows?.length || 0;
-        if ((currentSource.QueueMode || "temp") === which)
-          currentSource.Count = d.rows?.length || 0;
-        currentSource.QueueRevision = d.revision;
-        paintPage();
-      }
+      const rows = watchFilter(d.rows || []);
+      const index = rows.findIndex(
+        (r) => anchor && r.key.split(":")[0] === anchor.split(":")[0],
+      );
+      lib.page = index >= 0 ? Math.floor(index / 20) + 1 : oldPage;
+      watchMetadata(d);
     }
     if (old?.length) {
       const prior = new Set(old.map((r) => r.key));
@@ -1695,11 +1562,8 @@ async function loadLib(type, page = 1, folder = null, command = type) {
         priorData &&
         ![401, 403].includes(e.code) &&
         !/登录|账号已|授权|配对|撤销|权限|功能已|已关闭/.test(e.message || "");
-      if (queuePage(type)) {
-        text("orderHelp", "未完成");
-        text("syncHint", "队列未更新，请重试或切回临时队列。");
-        markSource(type === "watchQueue");
-      }
+
+      if (queuePage(type)) text("syncHint", "未能同步，请刷新后再试");
       if (cached) {
         if (sameWatch) lib.page = oldPage;
         renderLibrary(priorData);
@@ -1710,12 +1574,22 @@ async function loadLib(type, page = 1, folder = null, command = type) {
   } finally {
     if (view === requestID && lib) {
       lib.busy = false;
-      $("useAccount").disabled = $("useLocal").disabled = false;
       $("reloadLib").disabled = false;
     }
   }
 }
+function watchMetadata(d) {
+  lib.stamp = d.synced ? new Date(d.synced * 1000) : new Date();
+  const currentSource = source();
+  if (currentSource?.ID === lib.id) {
+    currentSource.WatchKnown = true;
+    currentSource.WatchCount = d.rows?.length || 0;
+    currentSource.QueueRevision = d.revision;
+    paintPage();
+  }
+}
 function renderLibrary(d) {
+  resetSwipe();
   const { type } = lib;
   let page = lib.page;
   const rows = d.rows || [],
@@ -1731,66 +1605,53 @@ function renderLibrary(d) {
   showStatus("");
   text(
     "libInfo",
-    type === "queue"
-      ? rows.length + " 条 · " + (d.auto ? "自动接播" : "手动播放")
-      : type === "folders"
-        ? folders.length + " 个收藏夹"
-        : type === "history"
-          ? features.Resume
-            ? "点视频继续播放"
-            : "未开启按进度续播"
-          : type === "favorites"
-            ? lib.folder.title + " · " + (d.total || rows.length) + " 条"
-            : type === "popular"
-              ? "综合热门 · 第 " + page + " 页"
-              : d.total
-                ? "共 " + d.total + " 条"
-                : "",
+    type === "folders"
+      ? folders.length + " 个收藏夹"
+      : type === "history"
+        ? features.Resume
+          ? "点视频继续播放"
+          : "未开启按进度续播"
+        : type === "favorites"
+          ? lib.folder.title + " · " + (d.total || rows.length) + " 条"
+          : type === "popular"
+            ? "综合热门 · 第 " + page + " 页"
+            : d.total
+              ? "共 " + d.total + " 条"
+              : "",
   );
-  $("clearQ").hidden = type !== "queue" || (!rows.length && !d.active);
-  if (queuePage(type)) {
-    const account = type === "watchQueue";
-    $("manageQ").hidden = account || !rows.length || !!tempPick;
-    $("playAll").disabled = !rows.length || !features.Auto || !!tempPick;
-    $("clearQ").hidden ||= !!tempPick;
-    $("removeTools").hidden = !tempPick;
 
-    $("useAccount").textContent =
-      "稍后再看" +
-      (source()?.QueueActive && source()?.QueueMode === "account" ? " ▶" : "");
-    $("useLocal").textContent =
-      "临时队列" +
-      (source()?.QueueActive && source()?.QueueMode !== "account" ? " ▶" : "");
-    markSource(account);
-    text(
-      "orderHelp",
-      features.Auto ? "点任一条，从该条顺播" : "电脑已关闭自动接播",
-    );
+  const visible = queuePage(type) ? watchFilter(rows) : rows;
+  if (queuePage(type)) {
+    $("manageQ").hidden =
+      !!watchPick || !rows.length || !canRemove() || !!lib.failed;
+    $("watchQuery").disabled = !!lib.failed || !rows.length;
+    const filtering = !!$("watchQuery").value.trim();
+    $("playAll").hidden = filtering;
+    $("playAll").disabled = !rows.length || !!watchPick || !!lib.failed;
+    $("queueActions").hidden = !!watchPick;
+    $("removeTools").hidden = !watchPick;
+    const stamp = lib.stamp?.toLocaleTimeString("zh-CN", {
+      hour: "2-digit",
+      minute: "2-digit",
+      hour12: false,
+    });
     text(
       "syncHint",
-      account
-        ? d.insert
-          ? "下一条临时插播 · " + d.insert
-          : features.LaterWrite
-            ? "按账号顺序播放，播完保留。刷新可同步变动。"
-            : "只读 · 可在电脑「队列与播放器」开启添加权限。"
-        : "临时队列仅在当前连接中保留，不修改 B 站账号。",
+      lib.failed
+        ? "列表未同步，请刷新后再试"
+        : filtering && !watchPick
+          ? "筛选只影响显示，点播后仍按 B 站列表播放"
+          : canRemove()
+            ? ""
+            : "可在电脑「播放与稍后再看」中开启移除权限",
     );
-    if (account)
-      text(
-        "libInfo",
+    text(
+      "libInfo",
+      ($("watchQuery").value.trim() ? "匹配 " + visible.length + " / " : "") +
         rows.length +
-          " 条 · B 站账号" +
-          (lib.stamp
-            ? " · " +
-              lib.stamp.toLocaleTimeString("zh-CN", {
-                hour: "2-digit",
-                minute: "2-digit",
-                hour12: false,
-              }) +
-              " 同步"
-            : ""),
-      );
+        " 条" +
+        (stamp ? " · " + stamp + " 同步" : ""),
+    );
   }
   if (type === "updates") text("libInfo", "关注动态 · 最新视频");
   if (type === "recommend")
@@ -1813,7 +1674,6 @@ function renderLibrary(d) {
     if (!folders.length) showStatus("此账号暂无自建收藏夹");
     return;
   }
-  const visible = type === "queue" ? queueRows(rows) : rows;
   if (queuePage(type)) {
     page = lib.page = Math.max(
       1,
@@ -1836,13 +1696,8 @@ function renderLibrary(d) {
     ? visible.slice((page - 1) * 20, page * 20)
     : rows;
   lib.display = displayRows;
-  if (tempPick) paintRemove();
+  if (watchPick) paintRemove();
   displayRows.forEach((r, i) => {
-    if (type === "queue" && r.group && !tempPick) {
-      if (displayRows[i - 1]?.group !== r.group)
-        box.append(groupHeader(r, rows));
-      if (folded.has(r.group)) return;
-    }
     const b = el("button", "episode");
     const pic = el("span", "thumb");
     pic.append(el("span", "placeholder", String((page - 1) * 20 + i + 1)));
@@ -1872,14 +1727,7 @@ function renderLibrary(d) {
     const meta = el("span", "epinfo");
     meta.append(
       el("span", "epname", r.title),
-      el(
-        "small",
-        "",
-        type === "queue"
-          ? (i || page > 1 ? "待播 " + ((page - 1) * 20 + i + 1) : "下一条") +
-              (r.author ? " · " + r.author : "")
-          : r.author || "哔哩哔哩",
-      ),
+      el("small", "", r.author || "哔哩哔哩"),
     );
     if (type === "history") {
       const label = r.done
@@ -1911,91 +1759,47 @@ function renderLibrary(d) {
       });
       meta.append(el("small", "dateMeta", dateLabel(r.published) + " " + hour));
     }
-    if (r.key === current()?.Media) b.setAttribute("aria-current", "true");
+    const activeKey =
+      queuePage(type) && !source()?.NativeWatch ? "" : source()?.Media;
+    if (
+      r.key === activeKey ||
+      (type === "watchQueue" &&
+        activeKey &&
+        r.key.split(":")[0] === activeKey.split(":")[0])
+    )
+      b.setAttribute("aria-current", "true");
     b.append(pic, meta);
-    if (type === "queue" && tempPick) {
-      selectButton(b, r, tempPick, paintRemove);
+    if (queuePage(type) && watchPick) {
+      selectButton(b, r, watchPick, paintRemove);
       box.append(b);
       return;
     }
     b.onclick = () => playCard(r, type);
     box.append(
-      allowedLib("queue") || (type === "history" && features.Resume)
+      features.Lists ||
+        (queuePage(type) ? canRemove() : canAdd()) ||
+        (type === "history" && features.Resume)
         ? withOptions(b, r, type)
         : b,
     );
   });
+
+  if (rows.length && !visible.length)
+    showStatus("没有匹配的稿件，请换个关键词");
   if (!rows.length)
     showStatus(
       type === "watchQueue"
         ? "稍后再看暂无可播放的视频。"
-        : type === "queue"
-          ? d.active
-            ? (d.previous
-                ? "已到队列末尾，可用遥控器返回上一条。"
-                : "已到队列末尾。") + "继续添加视频，或清空以恢复网页切集。"
-            : "队列为空。在收藏夹、稍后再看或分集列表中点「＋」添加视频。"
-          : type === "updates"
-            ? d.more
-              ? "这页没有可播放的普通视频，可继续翻页。"
-              : "暂时没有更多可播放的视频。"
-            : type === "search"
-              ? "没有找到匹配的视频，请换个关键词"
-              : "本页暂无可播放的普通视频",
+        : type === "updates"
+          ? d.more
+            ? "这页没有可播放的普通视频，可继续翻页。"
+            : "暂时没有更多可播放的视频。"
+          : type === "search"
+            ? "没有找到匹配的视频，请换个关键词"
+            : "本页暂无可播放的普通视频",
     );
 }
 
-// Holding + changes only this action. Capture the target at press time.
-function bindPlus(btn, run) {
-  let down,
-    ignore = 0;
-  const launch = async (account) => {
-    if (selecting || btn.disabled) return;
-    btn.disabled = true;
-    try {
-      await run(account);
-    } catch (e) {
-      showStatus(message(e));
-    } finally {
-      btn.disabled = false;
-    }
-  };
-  btn.oncontextmenu = (e) => e.preventDefault();
-  btn.onpointerdown = (e) => {
-    if (!e.isPrimary || e.button !== 0) return;
-    ignore = 0;
-    down = {
-      x: e.clientX,
-      y: e.clientY,
-      start: performance.now(),
-      account: !!accountTarget(),
-    };
-  };
-  btn.onpointermove = (e) => {
-    if (down && Math.hypot(e.clientX - down.x, e.clientY - down.y) > 12) {
-      down = null;
-      ignore = performance.now() + 1000;
-    }
-  };
-  btn.onpointercancel = btn.onpointerleave = () => {
-    down = null;
-  };
-  btn.onpointerup = () => {
-    if (
-      down &&
-      performance.now() - down.start >= 500 &&
-      allowedLib("watchQueue")
-    ) {
-      ignore = performance.now() + 1000;
-      launch(!down.account);
-    }
-    down = null;
-  };
-  btn.onclick = (e) => {
-    if (e.detail && performance.now() < ignore) return;
-    launch(!!accountTarget());
-  };
-}
 function selectButton(b, r, set, on) {
   const check = el("span", "tick");
   check.setAttribute("aria-hidden", "true");
@@ -2014,81 +1818,361 @@ function selectButton(b, r, set, on) {
     on();
   };
 }
-function queueRows(rows) {
-  if (!folded.size || tempPick) return rows;
-  const seen = new Set();
-  return rows.filter((r) => {
-    if (!folded.has(r.group)) return true;
-    if (seen.has(r.group)) return false;
-    seen.add(r.group);
-    return true;
-  });
+
+function watchFilter(rows) {
+  const q = $("watchQuery").value.trim().toLowerCase();
+  return !q
+    ? rows
+    : rows.filter((r) =>
+        [r.title, r.author, r.key.split(":")[0]].some((v) =>
+          v?.toLowerCase().includes(q),
+        ),
+      );
 }
-function groupHeader(row, rows) {
-  const section = el("div", "queueGroup"),
-    group = row.group,
-    items = rows.filter((x) => x.group === group);
-  const toggle = el("button", ""),
-    remove = el("button", "plain", "整组移除");
-  toggle.setAttribute("aria-expanded", String(!folded.has(group)));
-  toggle.append(
-    el("span", "", folded.has(group) ? "▸" : "▾"),
-    el("strong", "", row.groupName || "合集"),
-    el("span", "", items.length + " 条"),
-  );
-  toggle.onclick = () => {
-    folded.has(group) ? folded.delete(group) : folded.add(group);
-    renderLibrary(lib.data);
-  };
-  remove.onclick = () =>
-    review({
-      ID: lib.id,
-      rows: items,
-      revision: lib.revision,
-      drop: true,
-      scope: "只移除这次成组加入的待播项，保留单独加入的同名视频。",
-    });
-  section.append(toggle, remove);
-  return section;
-}
+$("watchQuery").oninput = () => {
+  if (!queuePage(lib?.type) || !lib.data || lib.busy || lib.failed || selecting)
+    return;
+  cancelChoice();
+  lib.page = 1;
+  renderLibrary(lib.data);
+};
 function paintRemove() {
-  const all = lib?.display?.every((x) => tempPick?.has(x.key));
+  const all =
+    lib.display.length && lib.display.every((r) => watchPick.has(r.key));
   text("selectPage", all ? "取消本页" : "全选本页");
+  $("selectPage").disabled = !lib.display.length;
   text(
     "removeSel",
-    "移除所选" + (tempPick?.size ? " (" + tempPick.size + ")" : ""),
+    watchPick.size ? "移除 (" + watchPick.size + ")" : "移除所选",
   );
-  $("removeSel").disabled = !tempPick?.size;
+  $("removeSel").disabled = !watchPick.size || !canRemove();
 }
-$("manageQ").onclick = () => {
-  tempPick = new Set();
-  folded.clear();
+function canManage() {
+  return (
+    queuePage(lib?.type) &&
+    lib.data &&
+    !lib.failed &&
+    !lib.busy &&
+    !selecting &&
+    !watchPick &&
+    !sheet.open &&
+    canRemove() &&
+    lib.id === source()?.ID
+  );
+}
+function enterSelection(first) {
+  if (!canManage()) return;
+  cancelChoice();
+  watchPick = new Set(first ? [first.key] : []);
   renderLibrary(lib.data);
-};
+}
+$("manageQ").onclick = () => enterSelection();
+
+// A drag only exposes an action. Only a separate click can modify the account.
+function swipeRow(wrap, row) {
+  const item = el("div", "swipeItem"),
+    del = el("button", "deleteOne", "删除");
+  item._watchRow = row;
+  del.setAttribute("aria-label", "从稍后再看删除 · " + row.title);
+  del.disabled = true;
+  del.onclick = () => deleteOne(item, del);
+  item.append(wrap, del);
+  return item;
+}
+function closeSwipe() {
+  if (!revealed) return false;
+  const item = revealed;
+  revealed = null;
+  item.classList.remove("revealed");
+  item.querySelector(".deleteOne").disabled = true;
+  return true;
+}
+function resetSwipe() {
+  if (gesture) {
+    clearTimeout(gesture.timer);
+    gesture.item.classList.remove("dragging");
+    gesture.item.style.removeProperty("--shift");
+    gesture = null;
+  }
+  return closeSwipe();
+}
+// Long presses rebuild the list. A synthetic click after release may target
+// the newly created checkbox, so consume it until the next real pointer down.
+document.addEventListener(
+  "click",
+  (e) => {
+    if (!e.detail || !e.target.closest("#rows")) return;
+    // A quick second tap can land on the next video's play/more button.
+    const repeat =
+      lastDeleteTap &&
+      performance.now() - lastDeleteTap.time < 380 &&
+      Math.hypot(lastDeleteTap.x - e.clientX, lastDeleteTap.y - e.clientY) < 26;
+    if (swallowTap || repeat) {
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      swallowTap = false;
+    } else if (e.target.closest(".deleteOne")) {
+      lastDeleteTap = { x: e.clientX, y: e.clientY, time: performance.now() };
+    }
+  },
+  true,
+);
+document.addEventListener(
+  "pointerdown",
+  (e) => {
+    swallowTap = false;
+    if (gesture || !e.isPrimary || e.button !== 0) {
+      if (gesture) {
+        resetSwipe();
+        swallowTap = true;
+      }
+      return;
+    }
+    const item = e.target.closest(".swipeItem");
+    if (revealed && revealed !== item) {
+      closeSwipe();
+      if (item) swallowTap = true;
+    }
+    if (!item || !canManage() || e.target.closest(".options")) return;
+    const g = (gesture = {
+      item,
+      id: e.pointerId,
+      x: e.clientX,
+      y: e.clientY,
+      open: item === revealed,
+      action: e.target.closest(".deleteOne"),
+    });
+    if (!g.open)
+      g.timer = setTimeout(() => {
+        if (
+          gesture !== g ||
+          !item.isConnected ||
+          document.hidden ||
+          !canManage()
+        )
+          return;
+        swallowTap = true;
+        resetSwipe();
+        enterSelection(item._watchRow);
+      }, 480);
+  },
+  true,
+);
+document.addEventListener(
+  "pointermove",
+  (e) => {
+    const g = gesture;
+    if (!g || g.id !== e.pointerId) return;
+    const dx = e.clientX - g.x,
+      dy = e.clientY - g.y;
+    if (!g.dragging) {
+      if (Math.hypot(dx, dy) < 9) return;
+      clearTimeout(g.timer);
+      swallowTap = true;
+      if (Math.abs(dx) <= Math.abs(dy) * 1.3 || (!g.open && dx > 0)) {
+        resetSwipe();
+        return;
+      }
+      g.dragging = true;
+      g.item.classList.add("dragging");
+      if (
+        g.item.hasPointerCapture(e.pointerId) === false &&
+        g.item.isConnected
+      ) {
+        try {
+          g.item.setPointerCapture(e.pointerId);
+        } catch {}
+      }
+    }
+    const x = Math.min(0, Math.max(-80, dx - (g.open ? 80 : 0)));
+    g.item.style.setProperty("--shift", x + "px");
+  },
+  true,
+);
+document.addEventListener(
+  "pointerup",
+  (e) => {
+    const g = gesture;
+    if (!g || e.pointerId !== g.id) return;
+    const open = g.dragging && e.clientX - g.x < (g.open ? 36 : -36);
+    if (
+      !g.dragging &&
+      g.open &&
+      g.action &&
+      e.target.closest(".deleteOne") === g.action
+    ) {
+      gesture = null;
+      // Some mobile browsers suppress the generated click after a horizontal drag.
+      // Require a separate tap starting AND ending on the already exposed button.
+      if (e.pointerType === "touch") {
+        swallowTap = true;
+        if (
+          document.elementFromPoint(e.clientX, e.clientY) === g.action &&
+          Math.hypot(g.x - e.clientX, g.y - e.clientY) < 9
+        ) {
+          lastDeleteTap = {
+            x: e.clientX,
+            y: e.clientY,
+            time: performance.now(),
+          };
+          deleteOne(g.item, g.action);
+        }
+      }
+      return;
+    }
+    if (g.open || g.dragging) swallowTap = true;
+    resetSwipe();
+    if (open && g.item.isConnected && canManage()) {
+      revealed = g.item;
+      revealed.classList.add("revealed");
+      revealed.querySelector(".deleteOne").disabled = false;
+    }
+  },
+  true,
+);
+document.addEventListener("pointercancel", resetSwipe, true);
+window.addEventListener("scroll", resetSwipe, { passive: true });
+window.addEventListener("blur", resetSwipe);
+document.addEventListener("visibilitychange", resetSwipe);
+document.addEventListener("keydown", (e) => {
+  if (e.key === "Escape") resetSwipe();
+});
+$("rows").addEventListener("contextmenu", (e) => {
+  if (e.target.closest(".swipeItem") || (swallowTap && watchPick))
+    e.preventDefault();
+});
+
+function afterRemoval(ID, snapshot) {
+  watchPick = null;
+  if (
+    lib.id === ID &&
+    source()?.ID === ID &&
+    Array.isArray(snapshot?.rows) &&
+    !(lib.revision > snapshot.revision)
+  ) {
+    watchMetadata(snapshot);
+    renderLibrary(snapshot);
+  } else loadLib("watchQueue", lib.page);
+}
+// Use exactly the same scoped, expiring desktop ticket as a confirmed batch.
+// The one-item shortcut never widens its scope or replays a timed-out write.
+async function deleteOne(item, button) {
+  if (
+    revealed !== item ||
+    !item.isConnected ||
+    !key ||
+    !canManage() ||
+    button.disabled
+  )
+    return;
+  const row = item._watchRow,
+    ID = lib.id,
+    version = requestID,
+    owner = key,
+    revision = lib.revision;
+  if (!lib.display.includes(row)) return;
+  const active = () =>
+    key === owner &&
+    requestID === version &&
+    lib?.id === ID &&
+    source()?.ID === ID &&
+    canRemove();
+  button.disabled = true;
+  button.setAttribute("aria-busy", "true");
+  selecting = true;
+  let ticket;
+  try {
+    const plan = await api(
+      "cmd",
+      {
+        ID,
+        Action: "previewBatch",
+        Mode: "drop",
+        Origin: "watchQueue",
+        Keys: [row.key],
+        Revision: revision,
+      },
+      owner,
+    );
+    ticket = plan?.ticket;
+    if (!active() || !item.isConnected) return;
+    if (
+      !ticket ||
+      plan.total !== 1 ||
+      plan.keys?.length !== 1 ||
+      plan.keys[0] !== row.key ||
+      lib.revision !== revision ||
+      source()?.QueueRevision > revision
+    )
+      throw Object.assign(Error("列表已变化，未删除该视频"), { code: 409 });
+    const result = await api(
+      "cmd",
+      { ID, Action: "batchStep", Ticket: ticket, Item: row.key },
+      owner,
+    );
+    if (!result?.verified)
+      throw Object.assign(
+        Error("删除结果尚未确认，请稍后查看列表，勿重复提交"),
+        { code: 409 },
+      );
+    ticket = null;
+    if (active()) afterRemoval(ID, result.watch);
+  } catch (e) {
+    if (active()) toast(message(e));
+  } finally {
+    if (ticket && key === owner)
+      api("cmd", { ID, Action: "cancelBatch", Ticket: ticket }, owner).catch(
+        () => {},
+      );
+    button.removeAttribute("aria-busy");
+    resetSwipe();
+    selecting = false;
+    syncNow();
+  }
+}
 $("finishSel").onclick = () => {
-  tempPick = null;
+  watchPick = null;
   renderLibrary(lib.data);
-  poll();
 };
 $("selectPage").onclick = () => {
-  const all = lib.display.every((x) => tempPick.has(x.key));
-  for (const x of lib.display)
-    all ? tempPick.delete(x.key) : tempPick.add(x.key);
+  const all = lib.display.every((r) => watchPick.has(r.key));
+  for (const r of lib.display)
+    all ? watchPick.delete(r.key) : watchPick.add(r.key);
   renderLibrary(lib.data);
 };
 $("removeSel").onclick = () =>
+  removeWatch(lib.rows.filter((r) => watchPick.has(r.key)));
+function removeWatch(rows) {
+  if (
+    !canRemove() ||
+    !queuePage(lib?.type) ||
+    lib.failed ||
+    lib.busy ||
+    !rows.length
+  )
+    return;
   review({
     ID: lib.id,
-    rows: lib.rows.filter((r) => tempPick.has(r.key)),
-    revision: lib.revision,
+    rows,
     drop: true,
-    scope: "只移除勾选的待播项，不影响正在播放的视频。",
+    scope: "将从 B 站账号的稍后再看移除下列稿件，其他设备也会同步。",
+    request: {
+      Origin: "watchQueue",
+      Keys: rows.map((r) => r.key),
+      Revision: lib.revision,
+    },
   });
-bindPlus($("groupPlus"), (account) => startCollection(false, account));
-$("plusSel").onclick = () => startCollection(false, accountTarget());
-$("minusSel").onclick = () => startCollection(true, accountTarget());
-async function startCollection(drop, account) {
-  if (!listData || selecting || !allowedLib("queue")) return;
+}
+$("groupPlus").onclick = $("plusSel").onclick = () => startCollection(false);
+$("minusSel").onclick = () => startCollection(true);
+function startCollection(drop) {
+  if (
+    !listData ||
+    selecting ||
+    !features.Series ||
+    (drop ? !canRemove() : !canAdd())
+  )
+    return;
   const ID = listPlayer(),
     rows = selection
       ? listData[kind].filter((r) => selection.has(r.key))
@@ -2103,49 +2187,10 @@ async function startCollection(drop, account) {
     Item: listData.source,
     Keys: rows.map((r) => r.key),
   };
-  if (account) {
-    if (drop ? !features.LaterDelete : !features.LaterWrite) {
-      showStatus(
-        "请在电脑「队列与播放器」中允许" +
-          (drop ? "从稍后再看移除" : "添加到稍后再看"),
-      );
-      return;
-    }
-    return review({ ID, rows, drop, account, request });
-  }
-  if (drop)
-    return review({
-      ID,
-      rows,
-      drop,
-      request,
-      scope:
-        "按合集匹配待播项，含此前单独加入的同一集。当前播放和 B 站账号不受影响。",
-    });
-  const before = requestID;
-  selecting = true;
-  try {
-    const r = await api("cmd", { ...request, Action: "groupAdd" }, key);
-    if (before === requestID)
-      showStatus("临时队列新增 " + r.added + " 条，跳过 " + r.skipped + " 条");
-    poll();
-  } catch (e) {
-    if (before === requestID) showStatus(message(e));
-  } finally {
-    selecting = false;
-  }
-}
 
-// Never infer write success from a click. Only server-verified changes count.
-async function review({
-  ID,
-  rows,
-  drop,
-  account = false,
-  revision,
-  request,
-  scope,
-}) {
+  review({ ID, rows, drop, request });
+}
+async function review({ ID, rows, drop, request, scope }) {
   if (!rows.length || selecting || !key) return;
   const dialog = $("checkBatch"),
     ok = $("okBatch"),
@@ -2159,6 +2204,7 @@ async function review({
     api("cmd", { ID, Action, ...fields }, owner);
   let ticket,
     aborted = false,
+    attempted = false,
     writing = false,
     done = 0,
     closed = false;
@@ -2168,23 +2214,23 @@ async function review({
       call("cancelBatch", { Ticket: ticket }).catch(() => {});
     ticket = null;
   }
-  function finish() {
+  function finish(snapshot = null) {
     if (closed) return;
     closed = true;
     cancelTicket();
     selecting = false;
     dialog.close();
+
     if (
-      writing &&
+      attempted &&
       version === requestID &&
-      !sheet.open &&
-      lib?.type === "queue" &&
-      key === owner
+      queuePage(lib?.type) &&
+      key === owner &&
+      !sheet.open
     ) {
-      tempPick = null;
-      loadLib("queue", lib.page);
+      afterRemoval(ID, snapshot);
     }
-    poll();
+    syncNow();
   }
   stop.onclick = () => {
     aborted = true;
@@ -2198,11 +2244,8 @@ async function review({
     stop.click();
   };
   dialog.classList.toggle("danger", drop);
-  text(
-    "batchScope",
-    account ? "B 站账号  /  稍后再看" : "当前播放器  /  临时队列",
-  );
-  text("checkTitle", "正在核对范围…");
+  text("batchScope", "B 站账号  /  稍后再看");
+  text("checkTitle", drop ? "移出稍后再看？" : "加入稍后再看？");
   text(
     "checkDetails",
     scope ||
@@ -2233,52 +2276,37 @@ async function review({
     poll();
   }
   try {
-    if (account) {
-      const plan = await call("previewBatch", {
-        ...request,
-        Mode: drop ? "drop" : "add",
-      });
-      ticket = plan.ticket;
-      if (!stillHere()) {
-        cancelTicket();
-        return finish();
-      }
-      const byBV = new Map(rows.map((r) => [r.key.split(":")[0], r]));
-      rows = plan.keys.map((k) => {
-        const r = byBV.get(k.split(":")[0]);
-        if (!r)
-          throw Object.assign(Error("核对失败，请重开合集"), { code: 409 });
-        return { ...r, key: k };
-      });
-      text(
-        "batchStatus",
-        "选中 " +
-          plan.total +
-          " 个不同稿件 · 跳过 " +
-          (plan.total - rows.length) +
-          " 个",
-      );
-    } else if (request) {
-      const q = await call("queue"),
-        wanted = new Set(request.Keys);
-      if (!stillHere()) return finish();
-      revision = q.revision;
-      rows = (q.rows || []).filter((x) => wanted.has(x.key));
+    const plan = await call("previewBatch", {
+      ...request,
+      Mode: drop ? "drop" : "add",
+    });
+    ticket = plan.ticket;
+    if (!stillHere()) {
+      cancelTicket();
+      return finish();
     }
+    const byBV = new Map(rows.map((r) => [r.key.split(":")[0], r]));
+    rows = plan.keys.map((k) => {
+      const r = byBV.get(k.split(":")[0]);
+      if (!r) throw Object.assign(Error("核对失败，请刷新列表"), { code: 409 });
+      return { ...r, key: k };
+    });
     const n = rows.length;
+    const skipped = plan.total - n;
+    text(
+      "batchStatus",
+      skipped ? "选中 " + plan.total + " 个稿件 · 跳过 " + skipped + " 个" : "",
+    );
     if (!n)
       return settled(
         drop ? "没有可移除的项目" : "稿件已全部加入",
         "未作任何更改。",
       );
-    text(
-      "checkTitle",
-      (drop ? "移除 " : "加入 ") + n + (account ? " 个稿件？" : " 个待播项？"),
-    );
+    text("checkTitle", (drop ? "移除 " : "加入 ") + n + " 个稿件？");
     const list = document.createDocumentFragment();
     for (const row of rows) {
       const li = el("li", "", row.title);
-      if (account) li.append(el("small", "", row.key.split(":")[0]));
+      li.append(el("small", "", row.key.split(":")[0]));
       list.append(li);
     }
     names.append(list);
@@ -2291,49 +2319,45 @@ async function review({
     ok.onclick = async () => {
       if (writing || closed) return;
       if (!stillHere()) return finish();
+      attempted = true;
       writing = true;
       ok.disabled = true;
-      ok.hidden = true;
-      stop.disabled = !account;
-      text("abortBatch", account ? "停止后续" : "正在移除…");
-      progress.hidden = !account;
+      ok.hidden = n > 1;
+      stop.disabled = n === 1;
+      if (n > 1) text("abortBatch", "停止后续");
+      else text("okBatch", drop ? "移除中" : "加入中");
+      progress.hidden = n === 1;
       try {
-        if (!account) {
-          const r = await call("removeMany", {
-            Keys: rows.map((r) => r.key),
-            Revision: revision,
-          });
-          finish();
-          if (sheet.open) showStatus("已从临时队列移除 " + r.removed + " 条");
-          else toast("已移除 " + r.removed + " 条");
-          return;
-        }
         for (const row of rows) {
           if (aborted || !stillHere()) break;
-          text(
-            "batchStatus",
-            "已核对 " + done + " / " + n + " · 正在" + (drop ? "移除" : "加入"),
-          );
+          if (n > 1)
+            text(
+              "batchStatus",
+              (drop ? "移除 " : "加入 ") + (done + 1) + " / " + n,
+            );
           const r = await call("batchStep", { Ticket: ticket, Item: row.key });
           if (!r?.verified)
-            throw Object.assign(Error("未收到账号回读"), { code: 409 });
+            throw Object.assign(
+              Error("结果尚未确认，请稍后查看列表，勿重复提交"),
+              { code: 409 },
+            );
           progress.value = ++done;
-          if (done < n && !aborted)
-            await new Promise((resolve) => setTimeout(resolve, 1050));
+          if (done === n) {
+            ticket = null;
+            return finish(r.watch);
+          }
+          const wait = Number.isInteger(r.waitMs)
+            ? Math.max(0, Math.min(1050, r.waitMs))
+            : 1050;
+          if (wait && !aborted)
+            await new Promise((resolve) => setTimeout(resolve, wait));
         }
         settled(
-          done === n
-            ? "已同步 " + done + " 个稿件"
-            : "已停止 · 已核对 " + done + " / " + n,
-          done === n
-            ? "已逐条回读稍后再看。"
-            : "已完成的操作会保留。再次提交会重新核对剩余项。",
+          "已停止 · 已核对 " + done + " / " + n,
+          "已完成的操作会保留。再次提交会重新核对剩余项。",
         );
       } catch (e) {
-        settled(
-          account ? "已暂停 · 已核对 " + done + " / " + n : "未完成移除",
-          message(e) + (account ? "。请刷新核对，已完成项不会回滚。" : ""),
-        );
+        settled("已暂停 · 已核对 " + done + " / " + n, message(e));
       }
     };
   } catch (e) {

@@ -1,4 +1,4 @@
-"""Play the signed-off queue flow against a local synthetic five-episode fixture.
+"""Play the native collection flow against a local synthetic five-episode fixture.
 All Bilibili URLs are intercepted in a clean browser. Run on Linux with a silent test clip.
 """
 from pathlib import Path
@@ -35,28 +35,34 @@ def test(b):
       window.__INITIAL_STATE__={videoData:{bvid,ugc_season:{title:"合成合集",sections:[{episodes}]}}};
       window.changes=[];
       const group=document.createElement("div");
-      group.className="video-pod__list";
+      group.className="video-pod__list section";
       episodes.forEach((ep,i)=>{
         const e=document.createElement("div");e.className="video-pod__item";e.dataset.key=ep.bvid;
-        e.onclick=()=>{history.pushState(null,"","/video/"+ep.bvid+"/");window.changes.push(i+1);
-          video.currentTime=0;video.play()};
+        e.onclick=()=>{window.__INITIAL_STATE__.videoData.bvid=ep.bvid;history.pushState(null,"","/video/"+ep.bvid+"/");window.changes.push(i+1);
+          video.load();video.play()};
         group.append(e);
       });
       document.body.append(group);video.currentTime=12;
+      // The site alone owns autoplay. A second jump here would duplicate a change.
+      video.onended=()=>{const at=episodes.findIndex(ep=>location.pathname.includes(ep.bvid));
+        if(at>=0 && at<4)group.children[at+1].click()};
     }""")
     for name in ['metadata','playlist','account','worker','player']:
         v.add_script_tag(path=source/'ui/extension'/(name+'.js'))
     m.click('#biliCard');m.wait_for_selector('#seek')
-    m.click("#now");m.wait_for_selector("#seriesButton")
-    m.click("#seriesButton")
-    m.wait_for_selector("#queueStatus:has-text('待播 2')")
-    v.wait_for_function('!document.querySelector("video").paused')
-    assert v.evaluate('document.querySelector("video").currentTime')>=12
-    print("From episode 3, retained position and staged 2 pending episodes")
+    m.click("#now");m.wait_for_selector("#groupPlay")
+    m.click("#groupPlay")
+    m.wait_for_selector("#sheet",state="hidden")
     def verify(order):
         v.wait_for_function("n=>changes.length>=n",arg=len(order))
         v.wait_for_timeout(1900)
         assert v.evaluate("changes")==order
+    verify([1])
+    m.click("#now")
+    m.locator("#rows .episode").nth(2).click()
+    assert v.is_visible("video")
+    verify([1,3])
+    v.evaluate("changes.length=0")
     m.click("[data-act=next]");verify([4])
     m.click("[data-act=prev]");verify([4,3])
     print("Transport next + previous returned to 3")

@@ -7,23 +7,23 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
-	"slices"
 	"strings"
 	"time"
 )
 
 // Switches are enforced both before a command is queued and before delivery.
 type options struct {
-	Series, LaterWrite, LaterDelete                                                                                          bool
-	Updates                                                                                                                  bool
-	Standby                                                                                                                  bool
-	Search, Recommend, Files, Clipboard                                                                                      bool
-	History, Resume, Popular, Ranking                                                                                        bool
-	Advanced, Favorites, Later, Queue, Auto, Lists, Covers, Fullscreen, Restore, Rate, Danmu, System, Seek, Volume, PrevNext bool
+	LaterDelete                                                                                                 bool `json:"ManageLater"`
+	Series, LaterWrite                                                                                          bool
+	Updates                                                                                                     bool
+	Standby                                                                                                     bool
+	Search, Recommend, Files, Clipboard                                                                         bool
+	History, Resume, Popular, Ranking                                                                           bool
+	Advanced, Favorites, Later, Lists, Covers, Fullscreen, Restore, Rate, Danmu, System, Seek, Volume, PrevNext bool
 }
 
 func defaults() options {
-	return options{Series: true, Standby: true, Popular: true, Ranking: true, Advanced: true, Queue: true, Auto: true, Lists: true, Covers: true, Fullscreen: true, Restore: true, Rate: true, Danmu: true, System: true, Seek: true, Volume: true, PrevNext: true}
+	return options{Series: true, Standby: true, Popular: true, Ranking: true, Advanced: true, Lists: true, Covers: true, Fullscreen: true, Restore: true, Rate: true, Danmu: true, System: true, Seek: true, Volume: true, PrevNext: true}
 }
 func configPath() string {
 	d, e := os.UserConfigDir()
@@ -45,9 +45,6 @@ func (h *hub) loadOptions() {
 	}
 }
 func (h *hub) saveOptions(f options) error {
-	if !f.allowed("series") {
-		f.LaterDelete = false
-	}
 	if !f.allowed("watchQueue") {
 		f.LaterWrite = false
 		f.LaterDelete = false
@@ -87,26 +84,16 @@ func (f options) allowed(action string) bool {
 		return f.Advanced && f.Ranking
 	case "folders", "favorites":
 		return f.Advanced && f.Favorites
-	case "later":
+	case "later", "watchQueue", "playWatch", "watchView", "previewBatch", "batchStep":
 		return f.Advanced && f.Later
-	case "watchQueue", "playWatch", "watchView":
-		return f.Advanced && f.Queue && f.Later
 	case "addLater":
-		return f.Advanced && f.Queue && f.Later && f.LaterWrite
-	case "queue", "useTemp":
-		return f.Advanced && f.Queue
-	case "auto":
-		return f.Advanced && f.Queue && f.Auto
-	case "series", "groupAdd", "previewBatch", "batchStep":
-		return f.Lists && f.Series && f.allowed("queue")
-	case "seriesStart":
-		return f.allowed("series") && f.allowed("auto")
+		return f.allowed("watchQueue") && f.LaterWrite
+	case "series":
+		return f.Advanced && f.Lists && f.Series
 	case "findSeries":
 		return f.Lists && f.Advanced
 	case "dropLater":
 		return f.allowed("watchQueue") && f.LaterDelete
-	case "removeMany":
-		return f.allowed("queue")
 	case "playlist", "pick":
 		return f.Lists
 	case "danmu":
@@ -129,9 +116,7 @@ func (f options) allowed(action string) bool {
 }
 
 type videoItem struct {
-	Group     string `json:"group,omitempty"`
-	GroupName string `json:"groupName,omitempty"`
-
+	watchOID string // from a verified account response, never from a phone
 	Progress int    `json:"progress,omitempty"`
 	Key      string `json:"key"`
 	Title    string `json:"title"`
@@ -143,26 +128,22 @@ type videoItem struct {
 }
 
 type follow struct {
-	Move                  *queueMove
-	Direct                bool
+	NativeWatch           bool
+	NativeFrom            string
 	Position              *int
 	Target, Owner, Origin string
 	Full, Started         bool
 	Until                 time.Time
 }
 type shelf struct {
-	Catalog    map[string]seriesCatalog
-	Plans      map[string]*batchPlan
-	PauseQueue bool
-	Watch      *watchList
+	Catalog map[string]seriesCatalog
+	Plans   map[string]*batchPlan
+	Watch   *watchList
 
 	ModeVersion uint64
-	Previous    []videoItem
-	Now         videoItem
 	Revision    uint64
-	InFlight    *queueMove
+	InFlight    *nativeMove
 	Known       map[string]videoItem
-	Items       []videoItem
 	End         string
 	Follow      *follow
 	LastSeen    time.Time
@@ -179,6 +160,7 @@ func (f options) position(v videoItem) *int {
 	return &v.Progress
 }
 
+var coverURL = regexp.MustCompile(`^https://([a-z0-9-]+\.)+(hdslb\.com|biliimg\.com)/bfs/[-a-zA-Z0-9_./@]+$`)
 var mediaKey = regexp.MustCompile(`^BV[A-Za-z0-9]{10}:[1-9][0-9]{0,4}$`)
 var folderKey = regexp.MustCompile(`^[1-9][0-9]{0,19}$`)
 
@@ -211,19 +193,9 @@ func (h *hub) apply(f options) {
 				delete(s.Known, k)
 			}
 		}
-		clean := []videoItem{}
-		for _, i := range s.Items {
-			if f.allowed("queue") && f.allowed(i.Origin) {
-				clean = append(clean, i)
-			}
-		}
-		s.Items = clean
 		if !f.allowed("watchQueue") {
 			s.stopAccount()
-		} else if s.Watch != nil && !f.allowed(s.Watch.Insert.Origin) {
-			s.Watch.Insert = videoItem{}
 		}
-		s.pruneHistory(func(i videoItem) bool { return f.allowed("queue") && f.allowed(i.Origin) })
 		if p := s.Follow; p != nil && (!f.allowed(p.Origin) || !f.Advanced && p.Origin != "series") {
 			s.Follow = nil
 		}
@@ -240,36 +212,19 @@ func (h *hub) revoke(t string) {
 				delete(s.Known, k)
 			}
 		}
-		clean := []videoItem{}
-		for _, i := range s.Items {
-			if i.owner != t {
-				clean = append(clean, i)
-			}
+		if s.Watch != nil && s.Watch.Owner == t {
+			s.stopAccount()
 		}
-		s.Items = clean
-		if s.Watch != nil {
-			if s.Watch.Owner == t {
-				s.stopAccount()
-			} else if s.Watch.Insert.owner == t {
-				s.Watch.Insert = videoItem{}
-			}
-		}
-		s.pruneHistory(func(i videoItem) bool { return i.owner != t })
 		if s.Follow != nil && s.Follow.Owner == t {
 			s.Follow = nil
+		}
+		if s.InFlight != nil && s.InFlight.Owner == t {
+			s.InFlight = nil
 		}
 	}
 }
 func (h *hub) permitted(p pending) bool {
-	if m := p.Cmd.Move; m != nil {
-		if m.Button && !h.Options.PrevNext || !h.Options.allowed("queue") || !h.Options.allowed(m.To.Origin) || time.Now().After(m.Until) {
-			return false
-		}
-		if _, ok := h.Devices[m.To.owner]; !ok {
-			return false
-		}
-	}
-	if p.Cmd.Actor != "" && (!h.Options.allowed("series") || !h.Options.allowed(p.Cmd.Action)) {
+	if m := p.Cmd.Move; m != nil && (m.Button && !h.Options.PrevNext || !h.Options.allowed("watchQueue") || m.Owner != p.Owner || time.Now().After(m.Until)) {
 		return false
 	}
 	_, ok := h.Devices[p.Owner]
@@ -300,7 +255,6 @@ func (h *hub) remember(s *shelf, p pending, b json.RawMessage) {
 		if !mediaKey.MatchString(i.Key) || len(i.Title) > 1200 || len(i.Image) > 800 {
 			continue
 		}
-		i.Group, i.GroupName = "", ""
 		i.Origin = p.Cmd.Action
 		if i.Origin == "findSeries" {
 			i.Origin = "playlist"
@@ -312,31 +266,32 @@ func (h *hub) remember(s *shelf, p pending, b json.RawMessage) {
 func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf, st state) (done bool, feature, origin string) {
 	fail := func(msg string) (bool, string, string) { bad(w, 409, msg); return true, "", "" }
 	f := h.Options
-	if c.Action != "queue" && c.Action != "watchView" && c.Action != "cancelBatch" && s.busy() {
+	if (c.Action == "openItem" || c.Action == "playWatch" || c.Action == "resumeItem" || c.Action == "restartItem") && s.busy() {
 		return fail("正在切换视频，请稍候")
 	}
+	// Accept direct picks from older web clients without a second playlist.
+	if f.allowed("watchQueue") {
+		if c.Action == "later" {
+			c.Action = "watchQueue"
+			c.Value = 1
+		}
+		// Also accept the former phone UI's openItem shape.
+		if c.Action == "openItem" && c.Origin == "later" {
+			c.Action = "playWatch"
+		}
+	}
 	switch c.Action {
-	case "seriesStart", "findSeries", "groupAdd", "removeMany", "previewBatch", "batchStep", "cancelBatch":
+	case "findSeries", "previewBatch", "batchStep", "cancelBatch":
 		return h.groupCommand(w, c, t, s, st)
-	case "watchQueue", "playWatch", "addLater", "useTemp", "watchView":
+	case "watchQueue", "playWatch", "addLater", "watchView":
 		return h.watchCommand(w, c, t, s, st)
-	case "openItem", "resumeItem", "restartItem", "enqueue", "insert":
+	case "openItem", "resumeItem", "restartItem":
 		if !f.Advanced {
 			return fail("电脑端已关闭多功能版")
 		}
 		item, ok := s.Known[t+"/"+c.Origin+"/"+c.Item]
-		if c.Origin == "watchQueue" && c.Action == "enqueue" && s.Watch != nil {
-			if idx := s.Watch.index(c.Item); idx >= 0 {
-				item = s.Watch.Rows[idx]
-				item.owner = t
-				ok = true
-			}
-		}
 		if !ok || item.Key != c.Item || item.Origin != c.Origin || !f.allowed(item.Origin) {
 			return fail("请重新打开当前列表后选择视频")
-		}
-		if item.Origin == "watchQueue" {
-			item.Origin = "later"
 		}
 		if c.Action == "resumeItem" || c.Action == "restartItem" {
 			if item.Origin != "history" || !f.allowed(c.Action) {
@@ -352,117 +307,16 @@ func (h *hub) localCommand(w http.ResponseWriter, c *command, t string, s *shelf
 			}
 			c.Action = "openItem"
 		}
-		if c.Action == "openItem" {
-			if !s.accountPlaying() && f.allowed("queue") {
-				for _, it := range s.Items {
-					if it.Key == item.Key {
-						position, id := c.Position, c.ID
-						*c = s.prepareJump(st, t, it, false, false, f)
-						c.Position, c.ID = position, id
-						return false, "queue", it.Origin
-					}
-				}
-			}
-			c.Action = "jump"
-			c.Value = 0
-			c.Source = st.Media
-			return false, item.Origin, item.Origin
-		}
-		if !f.allowed("queue") {
-			return fail("电脑端已关闭队列")
-		}
-		if c.Action == "insert" || (s.Now.Key == "" && !s.accountPlaying()) {
-			s.PauseQueue = false
-		}
-		if c.Action == "insert" && s.accountPlaying() {
-			if item.Key == st.Media {
-				return fail("当前视频正在播放")
-			}
-			s.Watch.Insert = item
-			s.Revision++
-			out(w, map[string]any{"inserted": true})
-			return true, "", ""
-		}
-		for i, v := range s.Items {
-			if v.Key == item.Key {
-				if c.Action == "enqueue" {
-					out(w, map[string]any{"duplicate": true, "count": len(s.Items)})
-					return true, "", ""
-				}
-				item = v
-				s.Items = append(s.Items[:i], s.Items[i+1:]...)
-				break
-			}
-		}
-		if len(s.Items) >= maxQueue {
-			return fail("队列已满，最多 2000 项")
-		}
-		if c.Action == "insert" {
-			s.Items = append([]videoItem{item}, s.Items...)
-		} else {
-			s.Items = append(s.Items, item)
-		}
-		s.Notice = ""
-	case "queue", "clear", "removeItem", "moveUp", "moveDown", "playQueued":
-		if !f.allowed("queue") {
-			return fail("电脑端已关闭队列")
-		}
-		if c.Action == "clear" {
-			s.Items = nil
-			s.resetHistory()
-			s.Notice = ""
-		} else if c.Action != "queue" {
-			idx := -1
-			for n, i := range s.Items {
-				if i.Key == c.Item {
-					idx = n
-					break
-				}
-			}
-			if idx < 0 {
-				return fail("队列已更新，请刷新")
-			}
-			switch c.Action {
-			case "moveDown":
-				if idx+1 < len(s.Items) {
-					s.Items[idx], s.Items[idx+1] = s.Items[idx+1], s.Items[idx]
-				}
-			case "moveUp":
-				if idx > 0 {
-					s.Items[idx], s.Items[idx-1] = s.Items[idx-1], s.Items[idx]
-				}
-			case "removeItem":
-				s.Items = append(s.Items[:idx], s.Items[idx+1:]...)
-			case "playQueued":
-				if s.busy() {
-					return fail("正在切换视频，请稍候")
-				}
-				id := c.ID
-				*c = s.prepareJump(st, t, s.Items[idx], false, false, f)
-				c.Move.Watch = false
-				c.ID = id
-				return false, "queue", s.Items[idx].Origin
-			}
-		}
-	default:
-		return false, "", ""
+		c.Action = "jump"
+		c.Value = 0
+		c.Source = st.Media
+		return false, item.Origin, item.Origin
 	}
-	if c.Action != "queue" {
-		s.Revision++
-	}
-	rows := s.Items
-	if !f.Covers {
-		rows = append([]videoItem(nil), rows...)
-		for n := range rows {
-			rows[n].Image = ""
-		}
-	}
-	out(w, map[string]any{"rows": rows, "count": len(s.Items), "auto": f.allowed("auto"), "active": s.Now.Key != "", "previous": len(s.Previous), "revision": s.Revision})
-	return true, "", ""
+	return false, "", ""
 }
 func (h *hub) dispatchAuto(a *agent, tab string, c command, owner, feature, origin string) bool {
 	c.ID = tab
-	p := pending{Cmd: c, Key: token(), Reply: make(chan answer, 1), Until: time.Now().Add(3 * time.Second), Owner: owner, Feature: feature, Origin: origin}
+	p := pending{Automatic: true, Cmd: c, Key: token(), Reply: make(chan answer, 1), Until: time.Now().Add(3 * time.Second), Owner: owner, Feature: feature, Origin: origin}
 	if !h.permitted(p) {
 		return false
 	}
@@ -477,7 +331,7 @@ func (h *hub) result(client string, p pending, xerr string, b json.RawMessage) a
 	s := h.shelf(client + "/" + p.Cmd.ID)
 	if m := p.Cmd.Move; m != nil {
 		if s.InFlight != m {
-			return answer{Error: "队列已变化，请刷新"}
+			return answer{Error: "播放列表已变化，请刷新"}
 		}
 		defer func() { s.InFlight = nil }()
 	}
@@ -485,18 +339,13 @@ func (h *hub) result(client string, p pending, xerr string, b json.RawMessage) a
 		return answer{Error: "功能已关闭或设备已移除"}
 	}
 	if xerr != "" {
-		if p.Feature != "" {
+		// A synchronous error is already returned to its caller. Never echo it to every paired phone.
+		if p.Automatic {
 			s.Notice = xerr
 		}
 		return answer{Error: xerr}
 	}
 	switch p.Cmd.Action {
-	case "pick":
-		s.PauseQueue = true
-		if s.Watch != nil {
-			s.Watch.Started = false
-		}
-		s.resetHistory()
 	case "watchQueue", "addLater", "dropLater", "reviewWatch":
 		r := s.accountResult(p, b, h.Options)
 		if p.Cmd.Action == "reviewWatch" && r.Error == "" {
@@ -520,6 +369,14 @@ func (h *hub) result(client string, p pending, xerr string, b json.RawMessage) a
 			}
 			b, _ = json.Marshal(d)
 		}
+	case "prev", "next":
+		if p.Cmd.NativeWatch && p.Cmd.Move != nil {
+			if p.Cmd.Source == "" {
+				return answer{Error: "播放来源已变更"}
+			}
+			s.Follow = &follow{NativeWatch: true, NativeFrom: p.Cmd.Source, Owner: p.Owner, Origin: "watchQueue", Until: time.Now().Add(12 * time.Second)}
+			s.Notice = ""
+		}
 	case "jump":
 		var d struct {
 			Full   bool
@@ -531,13 +388,18 @@ func (h *hub) result(client string, p pending, xerr string, b json.RawMessage) a
 		if !h.Options.allowed("position") {
 			p.Cmd.Position = nil
 		}
-		s.Follow = &follow{Move: p.Cmd.Move, Direct: p.Cmd.Move == nil, Position: p.Cmd.Position, Target: p.Cmd.Item, Owner: p.Owner, Full: (d.Full || p.Cmd.Value == 1) && h.Options.allowed("restore"), Origin: p.Origin, Until: time.Now().Add(22 * time.Second)}
+		s.Follow = &follow{
+			NativeWatch: p.Cmd.NativeWatch,
+			Position:    p.Cmd.Position, Target: p.Cmd.Item, Owner: p.Owner,
+			Full:   (d.Full || p.Cmd.Value == 1) && h.Options.allowed("restore"),
+			Origin: p.Origin, Until: time.Now().Add(22 * time.Second),
+		}
 		s.Notice = ""
 	}
 	return answer{Error: xerr, Data: b}
 }
 
-// Consume each ended event once and continue playback without a phone timer.
+// Only finish explicit user jumps. Never race the native player at the end.
 func (h *hub) pump(a *agent, st state) {
 	if !st.LibraryCap {
 		return
@@ -549,36 +411,15 @@ func (h *hub) pump(a *agent, st state) {
 		if time.Now().After(p.Until) {
 			s.Follow = nil
 			s.Notice = "未确认新视频，请检查电脑播放器"
-		} else if st.Media == p.Target && st.Ready {
-			// Only commit a move when both the target key and player are ready.
-			if m := p.Move; m != nil {
-				if _, exists := h.Devices[m.To.owner]; !exists || !h.Options.allowed(m.To.Origin) || !h.Options.allowed("queue") || (m.Watch && s.Watch == nil) || (m.Plan != nil && !h.Options.allowed("seriesStart")) {
-					s.Follow = nil
-					return
-				}
-				// An unrelated controller may have been revoked while the target loaded.
-				if m.Plan != nil {
-					m.Plan = slices.DeleteFunc(m.Plan, func(item videoItem) bool {
-						_, trusted := h.Devices[item.owner]
-						return !trusted || !h.Options.allowed(item.Origin)
-					})
-				}
-				if _, ok := h.Devices[m.From.owner]; !ok || !h.Options.allowed(m.From.Origin) {
-					m.From = videoItem{}
-				}
-				s.finishMove(m)
-				p.Move = nil
-			} else if p.Direct {
-				p.Direct = false
-				s.resetHistory()
-				s.PauseQueue = true
-				if s.Watch != nil {
-					s.Watch.Started = false
-					s.Watch.Insert = videoItem{}
-					s.Watch.Interlude = ""
-					s.Watch.Anchor = ""
-				}
+		} else if p.NativeFrom != "" {
+			// Do not synthesize a jump, play or fullscreen command for a native
+			// step. In particular, an unchanged URL is not an acknowledgement.
+			if st.Ready && mediaKey.MatchString(st.Media) && (st.Media != p.NativeFrom || !st.NativeWatch) {
+				s.Follow = nil
 			}
+		} else if st.Ready && st.NativeWatch == p.NativeWatch && (st.Media == p.Target ||
+			p.NativeWatch && bv(st.Media) == bv(p.Target)) {
+			p.Target = st.Media
 			ended := st.EndID != "" && st.EndID != s.End && st.EndMedia == p.Target
 			if !ended && p.Position != nil && h.Options.allowed("position") {
 				if h.dispatchAuto(a, tab, command{Action: "position", Source: p.Target, Value: float64(*p.Position)}, p.Owner, "position", p.Origin) {
@@ -596,38 +437,8 @@ func (h *hub) pump(a *agent, st state) {
 			s.Follow = nil
 		}
 	}
-	if !s.busy() && s.Now.Key != "" && st.Ready && st.Media != "" && st.Media != s.Now.Key {
-		s.resetHistory()
-	}
-	if w := s.Watch; w != nil && w.Started && !s.busy() && st.Ready && st.Media != "" &&
-		st.Media != w.Interlude && bv(st.Media) != bv(w.Detached) && w.index(st.Media) < 0 {
-		w.Started = false
-		s.PauseQueue = true
-		w.Interlude, w.Anchor = "", ""
-		s.Revision++
-	}
-	if st.EndID != "" && st.EndID != s.End {
-		// The extension repeats the same EndID briefly. Wait for the ready snapshot.
-		if f := s.Follow; f != nil && f.Target == st.Media && st.EndMedia == st.Media && !st.Ready {
-			return
-		}
+	if st.EndID != "" && st.Ready {
 		s.End = st.EndID
-		if s.busy() || st.EndMedia != st.Media {
-			return
-		}
-		if s.PauseQueue || !h.Options.allowed("auto") || s.Follow != nil || st.EndMedia != st.Media {
-			return
-		}
-		next, ok := s.nextItem(st.Media)
-		if !ok || s.busy() {
-			return
-		}
-		cmd := s.prepareJump(st, next.owner, next, false, false, h.Options)
-		cmd.Move.Automatic = true
-		if !h.dispatchAuto(a, tab, cmd, next.owner, "auto", next.Origin) {
-			s.InFlight = nil
-			s.Notice = "接播未完成，请在队列中点播"
-		}
 	}
 }
 func (h *hub) mobileState(w http.ResponseWriter, t string) {
@@ -643,26 +454,25 @@ func (h *hub) mobileState(w http.ResponseWriter, t string) {
 		}
 	}
 	for i, v := range tabs {
+		if !h.Options.allowed("watchQueue") {
+			tabs[i].NativeWatch = false
+			tabs[i].WatchIndex, tabs[i].WatchTotal = 0, 0
+		}
 		if s := h.Shelves[v.ID]; s != nil {
-			if h.Options.allowed("queue") {
-				tabs[i].Count = len(s.Items)
-				tabs[i].QueueActive = s.Now.Key != ""
-				tabs[i].QueuePrev = len(s.Previous) > 0
+			if h.Options.allowed("watchQueue") && s.Watch != nil {
+				tabs[i].WatchKnown = true
+				tabs[i].WatchCount = len(s.Watch.Rows)
 				tabs[i].QueueRevision = s.Revision
-				tabs[i].QueueMode = "temp"
-				tabs[i].TempCount = len(s.Items)
-				if s.Watch != nil && h.Options.allowed("watchQueue") {
-					tabs[i].WatchKnown = true
-					tabs[i].WatchCount = len(s.Watch.Rows)
-					if s.Watch.Started {
-						tabs[i].QueueMode = "account"
-						tabs[i].Count = len(s.Watch.Rows)
-						tabs[i].QueueActive = true
-						_, tabs[i].QueuePrev = s.Watch.step(tabs[i].Media, true)
+				if v.NativeWatch && h.Options.Covers {
+					if j := s.Watch.index(v.Media); j >= 0 && s.Watch.Rows[j].Image != "" {
+						tabs[i].Cover = s.Watch.Rows[j].Image
 					}
 				}
 			}
 			tabs[i].Notice = s.Notice
+		}
+		if !h.Options.Covers || !coverURL.MatchString(tabs[i].Cover) {
+			tabs[i].Cover = ""
 		}
 		if !h.Options.Lists {
 			tabs[i].PartTitle = ""

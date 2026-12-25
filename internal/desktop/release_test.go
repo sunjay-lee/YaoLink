@@ -10,7 +10,6 @@ func TestDirectPlayWithoutQueue(t *testing.T) {
 	for _, idle := range []bool{false, true} {
 		h, lan := fixture()
 		k := paired(t, h, lan)
-		h.Options.Queue = false
 		h.Options.Favorites = true
 		id := "client/bili"
 		a := &agent{Seen: time.Now(), Tabs: []state{{ID: id, Site: "哔哩哔哩", Standby: idle, LibraryCap: true}}, Queue: make(chan pending, 1)}

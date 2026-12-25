@@ -81,7 +81,11 @@ function appBack() {
   }
   if ($("side").open) $("side").close();
   else if ($("phoneSettings").open) $("phoneSettings").close();
+  else if (!$("choice").hidden) cancelChoice();
+  else if ($("sheet").open && selection) $("endPick").click();
   else if ($("sheet").open) dismissList();
+  else if (closeSwipe()) return;
+  else if (watchPick) $("finishSel").click();
   else if (place !== "start") placePage("start");
   else YaoNative.home();
 }
@@ -382,6 +386,7 @@ setInterval(async () => {
   const eligible = () =>
     key &&
     !selecting &&
+    !watchPick &&
     !lib?.busy &&
     !$("reloadLib").disabled &&
     window.scrollY <= 0 &&

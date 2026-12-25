@@ -11,7 +11,7 @@ func TestFollowingOnly(t *testing.T) {
 	h, lan := fixture()
 	k := paired(t, h, lan)
 	id := "client/1"
-	a := &agent{Version: "3.1.0", Seen: time.Now(), Tabs: []state{{ID: id, LibraryCap: true, FeedCap: true, Site: "哔哩哔哩"}}, Queue: make(chan pending, 4)}
+	a := &agent{Version: "3.1.5", Seen: time.Now(), Tabs: []state{{ID: id, LibraryCap: true, FeedCap: true, Site: "哔哩哔哩"}}, Queue: make(chan pending, 4)}
 	h.Agents["client"] = a
 	call := func(action, item string) int {
 		payload, _ := json.Marshal(command{ID: id, Action: action, Item: item, Value: 1})
@@ -38,7 +38,7 @@ func TestFollowingOnly(t *testing.T) {
 	if call("updates", "") != 409 {
 		t.Fatal("missing extension update")
 	}
-	a.Version = "3.1.0"
+	a.Version = "3.1.5"
 	act, arg := "updates", ""
 	result := make(chan int, 1)
 	go func() { result <- call(act, arg) }()
@@ -57,16 +57,16 @@ func TestFollowingOnly(t *testing.T) {
 	if <-result != 200 {
 		t.Fatal("failed read")
 	}
-	cmd := command{ID: id, Action: "enqueue", Origin: act, Item: "BV0000000001:1"}
+	cmd := command{ID: id, Action: "openItem", Origin: act, Item: "BV0000000001:1"}
 	w := httptest.NewRecorder()
 	h.localCommand(w, &cmd, k, h.shelf(id), a.Tabs[0])
-	if w.Code != 200 || len(h.shelf(id).Items) != 1 {
-		t.Fatal("cannot queue result", w.Body)
+	if w.Code != 200 || cmd.Action != "jump" {
+		t.Fatal("cannot play result", w.Body)
 	}
 	cfg := h.Options
 	cfg.Updates = false
 	h.apply(cfg)
-	if len(h.shelf(id).Items)+len(h.shelf(id).Known) > 0 {
+	if len(h.shelf(id).Known) > 0 {
 		t.Fatal("grant revoked")
 	}
 }

@@ -13,10 +13,9 @@ with sync_playwright() as pw:
         label="APK assets" if app else "Web"
         p=page_for(app)
         p.click("#biliCard")
-        p.wait_for_selector("#queueStatus")
+        p.wait_for_selector("#now")
         p.click("#queueBtn")
         p.wait_for_selector("#playAll:enabled")
-        p.click("#useAccount")
         p.wait_for_selector("#nextPage")
         p.wait_for_selector("#rows .episode")
         numbers=[]

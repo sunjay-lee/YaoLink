@@ -1,4 +1,4 @@
-"""Offline Chromium integration for YaoLink 3.1.0; uses loopback and an empty temporary profile only."""
+"""Offline Chromium integration for YaoLink 3.1.5; uses loopback and an empty temporary profile only."""
 import os,sys,subprocess,tempfile,json,urllib.request,time,socket
 from pathlib import Path
 from playwright.sync_api import sync_playwright
@@ -86,10 +86,10 @@ def test(b):
     a.click('[data-panel=media]')
     a.click("#proSet")
     a.wait_for_selector("#allowFavorites:checked:enabled")
-    a.get_by_role("button",name="队列与播放器").click()
+    a.get_by_role("button",name="播放与稍后再看").click()
     a.check("#allowLaterWrite");a.wait_for_selector("#allowLaterWrite:checked:enabled")
-    assert not a.is_checked("#allowLaterDelete")
-    a.check("#allowLaterDelete");a.wait_for_selector("#allowLaterDelete:checked:enabled")
+    assert not a.is_checked("#allowManageLater")
+    a.check("#allowManageLater");a.wait_for_selector("#allowManageLater:checked:enabled")
     m.goto("http://127.0.0.2:39825/#"+code)
     m.wait_for_selector("#remote")
     v.goto("https://www.bilibili.com/video/BV0000099901/")
@@ -99,7 +99,7 @@ def test(b):
     for name in ['metadata','playlist','account','worker','player']:
         v.add_script_tag(path=source/'ui/extension'/(name+'.js'))
     m.click('#biliCard');m.wait_for_selector('#seek')
-    m.click("#queueBtn");m.click("#useAccount")
+    m.click("#queueBtn")
     def rows(n,label):
         m.wait_for_function("a=>document.querySelectorAll('#rows .episode').length===a[0]&&document.querySelector('#rows .episode').innerText.includes(a[1])",arg=[n,label])
     rows(20,"Video 1001")
@@ -118,12 +118,12 @@ def test(b):
     m.click("#reloadLib");m.wait_for_selector(".quickAdd")
     m.wait_for_selector('#reloadLib:enabled')
     print("Transient feed error retained same-page cache and retry succeeded")
-    assert m.get_attribute("#toTemp","aria-pressed")=="true"
-    m.click("#toWatch")
-    m.locator(".quickAdd").first.click()
-    m.wait_for_selector("#listStatus:has-text('已同步')")
-    m.locator(".quickAdd").first.click()
-    m.wait_for_timeout(1300)
+    assert not m.locator("#toTemp,#toWatch,#addTarget,#browsePick").count()
+    for n in range(2):
+        if n:
+            m.click("#reloadLib");rows(15,"Video 1")
+        m.locator(".quickAdd").first.click()
+        m.wait_for_selector(".quickAdd[aria-label='已加入稍后再看']")
     assert v.evaluate("[posts, rows.length]")==[1,594]
     m.click("#queueBtn");rows(20,"Video 1")
     assert "594" in m.inner_text("#libInfo")
@@ -133,36 +133,13 @@ def test(b):
     m.click("#reloadLib");rows(20,"Video 1001")
     assert "593" in m.inner_text("#libInfo")
     print("External removal + phone refresh -> 593, original head restored")
-    m.click("#useLocal");m.wait_for_selector('#useAccount:enabled')
     m.click("#mineBtn");m.click("#updatesBtn");rows(15,"Video 1")
-    m.click("#toTemp")
-    m.locator(".quickAdd").first.click();m.wait_for_selector("#listStatus:has-text('已加入')")
-    m.click("#queueBtn");rows(1,"Video 1")
-    assert v.evaluate("posts")==1
-    print("Switched to temporary queue and added one item without account write")
     def collection():
         m.locator(".options").first.click()
         m.get_by_text("查看合集 / 分 P",exact=True).click()
         m.wait_for_selector("#groupPlus")
     collection()
-    m.click("#groupPlus");m.wait_for_selector("#listStatus:has-text('新增 3 条')")
-    m.click("#groupPlus");m.wait_for_selector("#listStatus:has-text('新增 0 条')")
-    m.click("#dismiss");m.wait_for_selector(".queueGroup")
-    assert m.locator("#rows .episode").count()==4
-    m.locator(".queueGroup button").first.click()
-    assert m.locator("#rows .episode").count()==1
-    m.locator(".queueGroup button").last.click()
-    assert m.locator("#checkNames li").count()==3
-    m.click("#abortBatch");m.wait_for_selector(".queueGroup button[aria-expanded=false]")
-    m.locator(".queueGroup button").first.click();rows(4,"Video 1")
-    m.locator(".queueGroup button").last.click()
-    m.click("#okBatch");rows(1,"Video 1")
-    print("Group duplicates, collapse, cancel, batch remove and preserve prior item passed")
-    collection()
     m.click("#pickRows");m.click("#selectGroup")
-    m.click("#minusSel");m.wait_for_selector("#okBatch")
-    assert m.locator("#checkNames li").count()==1
-    m.click("#abortBatch");m.click("#swapDest")
     m.click("#plusSel");m.wait_for_selector("#okBatch")
     assert m.locator("#checkNames li").count()==4 and v.evaluate("posts")==1
     m.click("#abortBatch")
@@ -174,9 +151,8 @@ def test(b):
     assert v.evaluate("posts")==1
     v.evaluate("viewer=99");m.click("#abortBatch")
     m.click("#plusSel");m.click("#okBatch")
-    m.wait_for_selector("#checkTitle:has-text('已同步 4')")
+    m.wait_for_selector("#checkBatch",state="hidden")
     assert v.evaluate("rows.slice(0,4).map(x=>x.aid)")==[1,2,3,4]
-    m.click("#abortBatch")
     print("Canceled account preview, blocked account change, confirmed add in original order")
     m.click("#minusSel");m.wait_for_selector("#okBatch")
     # Stop strictly after readback 1. Awaiting the Python relay can cost an
@@ -192,15 +168,32 @@ def test(b):
     m.click("#minusSel");m.wait_for_selector("#okBatch")
     assert m.locator("#checkNames li").count()==3
     m.click("#okBatch")
-    m.wait_for_selector("#checkTitle:has-text('已同步 3')")
+    m.wait_for_selector("#checkBatch",state="hidden")
     assert v.evaluate("[posts,rows.length,rows[0].aid]")==[9,593,1001]
     print("Stop after 1 of 4, re-preview exactly 3, verified removal, original 593 restored")
-    m.click("#abortBatch");m.click("#dismiss")
-    m.wait_for_selector("#manageQ")
-    m.click("#manageQ");m.click("#selectPage");m.click("#removeSel")
-    m.click("#okBatch")
-    m.wait_for_selector("#listStatus:has-text('队列为空')")
-    print("Temporary selection removed final item without changing mock account")
+    m.click("#dismiss")
+    m.click("#queueBtn");rows(20,"Video 1001")
+    m.click("#manageQ")
+    for idx in (0,2):m.locator("#rows .episode").nth(idx).click()
+    m.click("#removeSel");m.wait_for_selector("#okBatch")
+    assert m.locator("#checkNames li small").all_text_contents()==["BV0000001001","BV0000001003"]
+    m.click("#abortBatch")
+    m.wait_for_selector("#removeSel")
+    assert v.evaluate("posts")==9
+    m.click("#removeSel");m.click("#okBatch")
+    m.wait_for_selector("#checkBatch",state="hidden")
+    rows(20,"Video 1002")
+    assert v.evaluate("rows.map(r=>r.aid)")==[1002]+list(range(1004,1594))
+    print("Direct account deletion, cancel, noncontiguous selection and all 591 untouched keys verified.")
+    m.locator(".options").first.click()
+    m.get_by_text("从稍后再看移除",exact=True).click()
+    m.wait_for_selector("#okBatch")
+    assert m.locator("#checkNames li small").all_text_contents()==["BV0000001002"]
+    m.click("#okBatch");m.wait_for_selector("#checkBatch",state="hidden")
+    rows(20,"Video 1004")
+    assert v.evaluate("rows.map(r=>r.aid)")==list(range(1004,1594))
+    assert v.evaluate("posts")==12
+    print("Single removal, verification and automatic dismissal passed")
     assert not errors,errors
     print("No page exceptions")
     v.evaluate("async()=>{window.stopping=true; await window.pendingReply}")

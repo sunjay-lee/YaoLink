@@ -3,6 +3,7 @@ const assert = require("node:assert/strict"),
   vm = require("node:vm"),
   fs = require("node:fs"),
   path = require("node:path");
+let removeTab;
 const event = { addListener() {} },
   opened = [],
   requests = [];
@@ -26,7 +27,7 @@ const sandbox = vm.createContext({
     alarms: { onAlarm: event },
     storage: { session: area },
     tabs: {
-      onRemoved: event,
+      onRemoved: { addListener(fn) { removeTab = fn; } },
       create: async (opt) => {
         opened.push(opt);
         return { id: 7 };
@@ -58,6 +59,14 @@ function load(file) {
 }
 load("worker.js");
 (async () => {
+  // Only explicit closure of a registered, non-standby media tab ends
+  // its temporary session. Unrelated tab IDs must not be sent.
+  vm.runInContext("active.add(11); active.add(13); slot=13", sandbox);
+  removeTab(11);
+  removeTab(11);
+  removeTab(13);
+  removeTab(15);
+  assert.equal(vm.runInContext("Array.from(closed).join(',')",sandbox), "11");
   const read = sandbox.standby;
   const folder = await read({ Action: "folders" });
   assert.equal(folder.data.folders[0].id, "42");
@@ -74,6 +83,13 @@ load("worker.js");
     opened[0].url,
     "https://www.bilibili.com/video/BV0000000001/?p=1",
   );
+  const native = {Action:"jump", Item:"BV0000000001:1", NativeWatch:true, WatchOID:"901"};
+  for (const bad of ["1&x=2","-1","https://example.org/","1/"]) {
+    await assert.rejects(read({...native,WatchOID:bad}));
+  }
+  assert.equal(opened.length, 1);
+  await read(native);
+  assert.equal(opened[1].url,"https://www.bilibili.com/list/watchlater?oid=901&bvid=BV0000000001");
   console.log(
     "Worker without DOM: profile, favorites, direct play and invalid destination OK",
   );

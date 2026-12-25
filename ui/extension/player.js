@@ -202,8 +202,22 @@
       },
       true,
     );
-  async function command({ Action: a, Value: n, Item, Source, Origin, Actor }) {
-    if (a === "jump" && Item && Item !== Source && lists?.media() === Item)
+  async function command({
+    Action: a,
+    Value: n,
+    Item,
+    Source,
+    Actor,
+    NativeWatch,
+    WatchOID,
+  }) {
+    if (
+      a === "jump" &&
+      Item &&
+      Item !== Source &&
+      lists?.media() === Item &&
+      lists.onWatch() === !!NativeWatch
+    )
       return { data: { opened: Item, full: !!document.fullscreenElement } };
     if (Source && lists?.media() !== Source)
       throw Error("电脑已换片，请刷新列表");
@@ -243,20 +257,24 @@
           !/^BV[a-zA-Z0-9]{10}:[1-9][0-9]{0,4}$/.test(Item)
         )
           throw Error("无效的选集");
-        const [bv, part] = Item.split(":");
         const full = inFull(v);
         adjusted = false;
-        if (Item === lists.media()) {
+        const native = lists.onWatch();
+        if (NativeWatch && !globalThis.yaoAccount?.watchAddress)
+          throw Error("请重新加载 3.1.5 扩展并刷新 B 站页面");
+        if (native === !!NativeWatch && Item === lists.media()) {
           if (v.ended || v.duration - v.currentTime < 0.5) v.currentTime = 0;
+        } else if (NativeWatch) {
+          const url = await globalThis.yaoAccount.watchAddress(Item, WatchOID);
+          if (lists.media() !== (Source || ""))
+            throw Error("视频已切换，请重试");
+          lists.openWatch(Item, Source || "", url, v);
+        } else if (native) {
+          // Even the same BV must leave the native list for temporary play.
+          // Otherwise both dispatchers could respond to the same ended event.
+          lists.leaveWatch(Item, Source || "");
         } else {
-          setTimeout(() => {
-            if (Origin === "series" && lists.advance)
-              return lists.advance(Item, Source);
-            if (lists.media() === (Source || ""))
-              location.assign(
-                "https://www.bilibili.com/video/" + bv + "/?p=" + part,
-              );
-          }, 150);
+          setTimeout(() => lists.advance(Item, Source || "", video), 150);
         }
         return { data: { full, opened: Item } };
       }
@@ -330,6 +348,12 @@
       }
       case "prev":
       case "next":
+        if (NativeWatch && !lists?.onWatch())
+          throw Error("电脑已退出稍后再看，请刷新");
+        if (lists?.onWatch()) {
+          lists.watchStep(a, v);
+          break;
+        }
         if (lists) {
           const change = await lists.step(a === "next" ? 1 : -1, inFull(v));
           if (change) return { data: change };

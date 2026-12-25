@@ -36,6 +36,9 @@
       return "";
     }
   }
+  class TransientRead extends Error {}
+  const temporaryStatus = (status) =>
+    [408, 500, 502, 503, 504].includes(status);
   async function get(path, params, signal, personal = true) {
     const u = new URL(path, "https://api.bilibili.com");
     u.search = new URLSearchParams(params);
@@ -49,10 +52,16 @@
         redirect: "error",
         signal,
       });
-      if (r.ok) j = await r.json();
+      if (r.ok || temporaryStatus(r.status)) j = await r.json();
     } catch {
-      throw Error("读取超时或网络受限，请在电脑上检查 B 站页面");
+      throw new TransientRead("读取超时或网络受限，请在电脑上检查 B 站页面");
     }
+    if (
+      !r.ok &&
+      temporaryStatus(r.status) &&
+      (!j?.code || !Number.isInteger(j.code))
+    )
+      throw new TransientRead("B 站暂时无法提供列表，请稍后重试");
     if (j?.code === -101)
       throw Error(
         "请确认加载扩展的浏览器已登录 B 站。若已登录，请检查扩展站点权限或刷新 B 站页面。",
@@ -328,35 +337,61 @@
     }
     return { rows, next, more: !!next, page };
   }
+  function oid(value) {
+    return (typeof value === "string" || Number.isSafeInteger(value)) &&
+      /^[1-9][0-9]{0,18}$/.test(String(value))
+      ? String(value)
+      : "";
+  }
+  // The desktop authorizes the BV against the account snapshot. Only a
+  // numeric aid and the selected BV may be passed to the first-party page.
+  async function watchAddress(key, id) {
+    if (!/^BV[A-Za-z0-9]{10}:1$/.test(key) || (id && !oid(id)))
+      throw Error("稍后再看稿件编号无效，请刷新");
+    const bvid = key.split(":")[0];
+    let aid = oid(id);
+    if (!aid) {
+      const info = await get(
+        "/x/web-interface/view",
+        { bvid },
+        AbortSignal.timeout(1750),
+        false,
+      );
+      if (info.bvid === bvid) aid = oid(info.aid);
+    }
+    if (!aid) throw Error("无法定位稍后再看稿件，请刷新列表");
+    return (
+      "https://www.bilibili.com/list/watchlater?oid=" + aid + "&bvid=" + bvid
+    );
+  }
   async function watchRows(signal, lookup) {
     const d = await get("/x/v2/history/toview", {}, signal);
     if (!Array.isArray(d.list) && !(d.count === 0 && d.list == null))
-      throw Error("稍后再看响应格式异常");
+      throw new TransientRead("稍后再看响应格式异常");
     if (
       d.has_more === true ||
       d.has_more === 1 ||
       Number(d.count) > (d.list?.length || 0)
     )
-      throw Error("稍后再看返回不完整，请稍后刷新");
+      throw new TransientRead("稍后再看返回不完整，请稍后重试");
     const seen = new Set();
-    if (lookup)
-      for (const entry of d.list || []) {
-        if (
-          entry &&
-          /^[1-9][0-9]{0,18}$/.test(String(entry.aid || "")) &&
-          (typeof entry.aid === "string" || Number.isSafeInteger(entry.aid))
-        ) {
-          const bv = entry.bvid || entry.bv_id,
-            aid = String(entry.aid);
-          if (lookup.has(bv) && lookup.get(bv) !== aid)
-            throw Error("稿件编号不一致，请刷新");
-          lookup.set(bv, aid);
-        }
+    const rows = [];
+    for (const entry of d.list || []) {
+      if (!entry) continue;
+      const aid = oid(entry.aid);
+      if (lookup && aid) {
+        const bv = entry.bvid || entry.bv_id;
+        if (lookup.has(bv) && lookup.get(bv) !== aid)
+          throw Error("稿件编号不一致，请刷新");
+        lookup.set(bv, aid);
       }
-    return (d.list || [])
-      .filter(Boolean)
-      .map(card)
-      .filter((r) => r && !seen.has(r.key) && seen.add(r.key));
+      const row = card(entry);
+      if (!row || seen.has(row.key)) continue;
+      seen.add(row.key);
+      if (aid) row.oid = aid;
+      rows.push(row);
+    }
+    return rows;
   }
   // Invoked explicitly by a paired remote, after the desktop checks the
   // write grant and catalog. Only the site's CSRF field is needed here.
@@ -367,6 +402,12 @@
       throw Error("请先在电脑登录 B 站");
     return String(me.mid);
   }
+  // Keep permanent errors (including rejection, rate limiting and login
+  // changes) visible even if the other concurrent read had a network error.
+  function unavailable(error) {
+    if (error instanceof TransientRead) return null;
+    throw error;
+  }
   async function addLater(key, actor = "", drop = false) {
     if (
       location.origin !== "https://www.bilibili.com" ||
@@ -374,28 +415,63 @@
     )
       throw Error("当前页面不能添加此视频");
     const bvid = key.split(":")[0];
-    const signal = AbortSignal.timeout(6100);
+    const budget = 6100;
+    const deadline = performance.now() + budget;
+    const signal = AbortSignal.timeout(budget);
+    const remaining = () => Math.floor(deadline - performance.now());
     if (!globalThis.cookieStore)
       throw Error("请更新电脑 Edge 或 Chrome 后重试");
-    const token = await cookieStore.get("bili_jct").catch(() => null);
+    let timeout = "核对账号超时，未提交操作";
+    // Cookie Store and backoff timers do not take an AbortSignal.
+    const expired = new Promise((resolve) => {
+      signal.addEventListener("abort", resolve, { once: true });
+    });
+    const csrf = async () => {
+      const cookie = await Promise.race([
+        cookieStore.get("bili_jct").catch(() => null),
+        expired,
+      ]);
+      if (signal.aborted || remaining() <= 0) throw Error(timeout);
+      return cookie;
+    };
+    const token = await csrf();
     if (!token?.value) throw Error("请在电脑浏览器登录 B 站后重试");
     const contains = (rows) => rows.some((r) => r.key === bvid + ":1");
-    if (drop && !actor) throw Error("请先确认要移除的合集");
+    if (drop && !actor) throw Error("请先确认要移除的稿件");
     const ids = new Map();
-    const old = await watchRows(signal, ids);
-    if (actor && actor !== (await viewer(signal)))
-      throw Error("登录账号已变更，请重新核对");
-    if (contains(old) !== drop) return { rows: old, verified: true };
-    if (drop && !ids.has(bvid)) throw Error("无法确认稿件编号，未执行移除");
-    const currentToken = await cookieStore.get("bili_jct").catch(() => null);
-    if (currentToken?.value !== token.value)
-      throw Error("登录状态变化，已停止");
-    let result;
-    const pending = drop
-      ? "移除结果尚未确认，请先刷新核对"
-      : "添加结果尚未确认，请刷新稍后再看，勿重复提交";
+    async function checkViewer() {
+      const identity = await viewer(signal);
+      if (actor && actor !== identity)
+        throw Error("登录账号已变更，请核对原账号");
+      return identity;
+    }
+    const [old, identity] = await Promise.all([
+      watchRows(signal, ids),
+      checkViewer(),
+    ]);
+    actor = identity;
+    async function checkSession() {
+      const current = await csrf();
+      if (current?.value !== token.value) throw Error("登录状态变化，已停止");
+    }
+    await checkSession();
+    if (contains(old) !== drop) return { rows: old, actor, verified: true };
+    if (
+      drop &&
+      (!ids.has(bvid) ||
+        [...ids.values()].filter((id) => id === ids.get(bvid)).length !== 1)
+    )
+      throw Error("无法确认稿件编号，未执行移除");
+    // Reserve time for verification even if the single POST loses its reply.
+    const writeBudget = Math.min(2600, remaining() - 1200);
+    if (signal.aborted || writeBudget < 500) throw Error(timeout);
+    let result, response;
+    timeout =
+      (drop ? "移除" : "添加") +
+      "结果尚未确认，请稍后查看「稍后再看」，勿重复提交";
+    const writeSignal = AbortSignal.timeout(writeBudget);
     try {
-      const response = await fetch(
+      response = await fetch(
         "https://api.bilibili.com/x/v2/history/toview/" +
           (drop ? "del" : "add"),
         {
@@ -408,23 +484,42 @@
               ? { aid: ids.get(bvid), csrf: token.value }
               : { bvid, csrf: token.value },
           ),
-          signal,
+          signal: writeSignal,
         },
       );
-      if (response.ok) result = await response.json();
+      if (response.ok || temporaryStatus(response.status))
+        result = await response.json();
     } catch {}
-    if (!result || !Number.isInteger(result.code)) throw Error(pending);
-    if (result.code !== 0) {
+    if (response && !response.ok && !temporaryStatus(response.status))
+      throw Error("B 站未接受操作（HTTP " + response.status + "）");
+    if (Number.isInteger(result?.code) && result.code !== 0) {
       if (result.code === 90001) throw Error("B 站稍后再看已满");
       if ([-101, -111].includes(result.code))
         throw Error("请在电脑重新登录 B 站");
       throw Error("B 站未接受操作（" + result.code + "）");
     }
-    const rows = await watchRows(signal).catch(() => null);
-    if (!rows || contains(rows) === drop) throw Error(pending);
-    if (actor && actor !== (await viewer(signal)))
-      throw Error("账号已变更，结果请回原账号核对");
-    return { rows, verified: true };
+    // Unknown write result or delayed visibility: only GETs may be repeated.
+    for (const delay of [0, 180, 460]) {
+      if (remaining() <= delay) break;
+      if (delay)
+        await Promise.race([
+          new Promise((resolve) => setTimeout(resolve, delay)),
+          expired,
+        ]);
+      if (signal.aborted || remaining() <= 0) break;
+      const [rows, current] = await Promise.all([
+        watchRows(signal).catch(unavailable),
+        checkViewer().catch(unavailable),
+      ]);
+      await checkSession();
+      if (!rows) continue;
+      const kept = new Set(rows.map((r) => r.key));
+      if (old.some((r) => r.key !== bvid + ":1" && !kept.has(r.key)))
+        throw Error("检测到其他稿件同时被移除，已停止后续操作，请核对列表");
+      if (current && contains(rows) !== drop)
+        return { rows, actor, verified: true };
+    }
+    throw Error(timeout);
   }
   // Fetch only on demand. This also works in the standby worker, without navigating.
   const catalogs = new Map();
@@ -495,8 +590,13 @@
   async function read(action, item, page) {
     const signal = AbortSignal.timeout(5300);
     if (action === "findSeries") return collection(item, signal);
-    if (action === "reviewWatch")
-      return { actor: await viewer(signal), rows: await watchRows(signal) };
+    if (action === "reviewWatch" || action === "watchQueue") {
+      const [actor, rows] = await Promise.all([
+        viewer(signal),
+        watchRows(signal),
+      ]);
+      return { actor, rows };
+    }
     if (action === "folders") {
       allowedFolders.clear();
       const me = await get("/x/web-interface/nav", {}, signal);
@@ -549,7 +649,6 @@
         total,
       };
     }
-    if (action === "watchQueue") return { rows: await watchRows(signal) };
     if (action === "later") {
       const d = await get("/x/v2/history/toview", {}, signal);
       const all = (d.list || []).filter(Boolean).map(card).filter(Boolean);
@@ -562,5 +661,11 @@
     }
     throw Error("不支持的来源");
   }
-  globalThis.yaoAccount = { read, addLater, feeds: true, explore: true };
+  globalThis.yaoAccount = {
+    read,
+    addLater,
+    watchAddress,
+    feeds: true,
+    explore: true,
+  };
 })();

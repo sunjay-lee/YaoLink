@@ -49,93 +49,15 @@ func TestMediaSettings(t *testing.T) {
 		return w.Code
 	}
 	const a, b = "BV0000000001:1", "BV0000000002:2"
-	if call(owner, "openItem", "BV0000000003:1") != 409 || call("other", "enqueue", a) != 409 {
+	if call(owner, "openItem", "BV0000000003:1") != 409 || call("other", "openItem", a) != 409 {
 		t.Fatal("outside catalog")
 	}
-	if call(owner, "enqueue", a) != 200 || call(owner, "enqueue", b) != 200 || call(owner, "insert", b) != 200 || len(s.Items) != 2 || s.Items[0].Key != b {
-		t.Fatal("queue order")
-	}
-	if call(owner, "moveUp", a) != 200 || s.Items[0].Key != a {
-		t.Fatal("move")
+	if call(owner, "openItem", a) != 200 || call(owner, "openItem", b) != 200 {
+		t.Fatal("catalog playback")
 	}
 	f.Favorites = false
 	h.apply(f)
-	if len(s.Items)+len(s.Known) > 0 || h.result("browser", p, "", json.RawMessage(testRows)).Error == "" {
+	if len(s.Known) > 0 || h.result("browser", p, "", json.RawMessage(testRows)).Error == "" {
 		t.Fatal("disabled source still available")
-	}
-}
-func TestEndAndRestore(t *testing.T) {
-	h, lan := fixture()
-	owner := paired(t, h, lan)
-	a := &agent{Queue: make(chan pending, 8)}
-	st := state{ID: "client/2", Media: "BV0000000001:1", LibraryCap: true, EndMedia: "BV0000000001:1", EndFull: true, EndID: "end-1"}
-	s := h.shelf(st.ID)
-	const next = "BV0000000002:1"
-	s.Items = []videoItem{{Key: next, Origin: "playlist", owner: owner}}
-	expect := func(action string) pending {
-		t.Helper()
-		if len(a.Queue) != 1 {
-			t.Fatalf("want one %s, got %d", action, len(a.Queue))
-		}
-		p := <-a.Queue
-		if p.Cmd.Action != action || p.Cmd.ID != "2" {
-			t.Fatal(p.Cmd)
-		}
-		return p
-	}
-	h.pump(a, st)
-	h.pump(a, st)
-	p := expect("jump")
-	if p.Cmd.Item != next || p.Cmd.Value != 1 || p.Cmd.Source != st.Media {
-		t.Fatal(p.Cmd)
-	}
-	if h.result("client", p, "", json.RawMessage(`{"opened":"BV0000000003:1"}`)).Error == "" || len(s.Items) != 1 {
-		t.Fatal("bad acknowledgement")
-	}
-	// A rejected acknowledgement cannot later be replayed as a success.
-	if h.result("client", p, "", json.RawMessage(`{"opened":"BV0000000002:1"}`)).Error == "" {
-		t.Fatal("replayed acknowledgement")
-	}
-	st.EndID = "end-retry"
-	h.pump(a, st)
-	p = expect("jump")
-	if h.result("client", p, "", json.RawMessage(`{"opened":"BV0000000002:1","full":false}`)).Error != "" || len(s.Items) != 1 {
-		t.Fatal("must retain item until ready")
-	}
-	st.Media = next
-	st.Paused = true
-	h.pump(a, st)
-	if len(a.Queue) != 0 {
-		t.Fatal("premature")
-	}
-	st.Ready = true
-	h.pump(a, st)
-	if len(s.Items) != 0 {
-		t.Fatal("ready not committed")
-	}
-	if expect("play").Cmd.Source != next {
-		t.Fatal("target")
-	}
-	st.Paused = false
-	h.pump(a, st)
-	p = expect("fullscreen")
-	if p.Cmd.Source != next || p.Cmd.Value != 1 || !h.permitted(p) {
-		t.Fatal("restore")
-	}
-	h.Options.Restore = false
-	if h.permitted(p) {
-		t.Fatal("restore still permitted")
-	}
-	s.Items = []videoItem{{Key: next, Origin: "playlist", owner: owner}}
-	h.Options.Auto = false
-	st.EndID = "end-2"
-	st.EndMedia = st.Media
-	h.pump(a, st)
-	if len(a.Queue) != 0 {
-		t.Fatal("autoplay disabled")
-	}
-	h.revoke(owner)
-	if len(s.Items) > 0 {
-		t.Fatal("revoked queue")
 	}
 }

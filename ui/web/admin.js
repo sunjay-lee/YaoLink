@@ -56,11 +56,7 @@ $("toggleStart").onclick = async () => {
   }
 };
 $("restartApp").onclick = async () => {
-  if (
-    !confirm(
-      "重启 YaoLink 并清空 Web 配对、队列及临时分享？已保存的文件会保留。",
-    )
-  )
+  if (!confirm("重启 YaoLink 并清空 Web 配对及临时分享？已保存的文件会保留。"))
     return;
   try {
     await api("restart");
@@ -167,7 +163,7 @@ function render(d) {
   $("status").textContent = d.ip ? "已开启局域网连接" : "尚未开启";
   $("status").classList.toggle("on", !!d.ip);
   $("linked").textContent = d.ready
-    ? "3.1.0 · 已连接"
+    ? "3.1.5 · 已连接"
     : d.online
       ? "请更新扩展"
       : "未连接";
@@ -178,8 +174,8 @@ function render(d) {
         ? "扩展已就绪 · 可从手机直接点播"
         : "扩展已就绪 · 等待视频页面"
     : d.online
-      ? "检测到旧版扩展，请重新导出并加载 3.1.0。"
-      : "浏览器尚未连接。使用 B 站控制前，请安装或启用 3.1.0 扩展。";
+      ? "检测到旧版扩展，请重新导出并加载 3.1.5。"
+      : "浏览器尚未连接。使用 B 站控制前，请安装或启用 3.1.5 扩展。";
   $("linked").classList.toggle("on", d.ready);
   $("autoLAN").checked = d.auto;
   $("autoLAN").disabled = !d.auto && (!d.ip || !d.canAuto);
@@ -363,14 +359,12 @@ const groups = [
     },
   ],
   [
-    "队列与播放器",
+    "播放与稍后再看",
     {
-      Queue: "播放队列",
       LaterWrite: "添加到 B 站稍后再看",
-      LaterDelete: "从稍后再看批量移除合集稿件",
-      Auto: "播完自动接播",
+      ManageLater: "从稍后再看移除（单条和批量）",
       Lists: "分 P 与合集选集",
-      Series: "合集与分 P 批量操作、从本集连播",
+      Series: "合集与分 P 批量管理",
       Covers: "视频缩略图",
       Fullscreen: "原生全屏",
       Restore: "切换后恢复全屏",
@@ -437,8 +431,6 @@ function showSettings(f) {
         "Favorites",
         "Updates",
         "Later",
-        "Queue",
-        "Auto",
         "Popular",
         "Ranking",
         "History",
@@ -446,25 +438,21 @@ function showSettings(f) {
       ].includes(k) &&
         !f.Advanced) ||
       (k === "Resume" && !f.History) ||
-      (["LaterWrite", "LaterDelete"].includes(k) &&
-        !(f.Advanced && f.Later && f.Queue)) ||
-      (k === "Auto" && !f.Queue) ||
-      (k === "LaterDelete" && (!f.Series || !f.Lists)) ||
-      (k === "Series" && !(f.Lists && f.Queue && f.Advanced)) ||
+      (["LaterWrite", "ManageLater"].includes(k) && !(f.Advanced && f.Later)) ||
+      (k === "Series" && !(f.Lists && f.Advanced)) ||
       (k === "Restore" && !f.Fullscreen);
   }
   $("simpleSet").disabled = $("proSet").disabled = saving;
 }
 async function saveFeatures(f) {
   if (saving || !data.features) return;
-  if (!f.Advanced || !f.Queue || !f.Later) f.LaterWrite = false;
-  if (!f.Advanced || !f.Queue || !f.Later || !f.Series || !f.Lists)
-    f.LaterDelete = false;
+  if (!f.Advanced || !f.Later) f.LaterWrite = false;
+  if (!f.Advanced || !f.Later) f.ManageLater = false;
   if (
-    f.LaterDelete &&
-    !data.features.LaterDelete &&
+    f.ManageLater &&
+    !data.features.ManageLater &&
     !confirm(
-      "允许已配对的 App 和 Web 从此电脑当前登录的 B 站稍后再看中移除合集稿件？手机须逐批确认，结果会同步到账号其他设备。",
+      "允许已配对的 App 和 Web 从此电脑当前登录的 B 站稍后再看中移除选中的稿件？手机左滑后点「删除」可直接移除单条，多选时需确认清单。结果会同步到账号其他设备。",
     )
   ) {
     showSettings(data.features);
@@ -520,8 +508,6 @@ $("simpleSet").onclick = () =>
     Updates: false,
     Favorites: false,
     Later: false,
-    Queue: false,
-    Auto: false,
   });
 $("proSet").onclick = () => {
   if (
@@ -535,7 +521,7 @@ $("proSet").onclick = () => {
         Object.keys(checks)
           .filter(
             (k) =>
-              !["Files", "Clipboard", "LaterWrite", "LaterDelete"].includes(k),
+              !["Files", "Clipboard", "LaterWrite", "ManageLater"].includes(k),
           )
           .map((k) => [k, true]),
       ),

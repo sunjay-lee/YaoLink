@@ -33,7 +33,7 @@ with sync_playwright() as pw:
  if(path==='enroll')paired=true;
  if(path==='state'){
  if(!deviceReady)status=425;
- val={shutdown:window.power,online:true,features:Object.fromEntries("Files Clipboard Advanced Standby Favorites Lists Search Recommend Popular Ranking Queue Fullscreen Volume Seek Rate PrevNext Danmu Auto Covers History System Later".split(" ").map(k=>[k,true])),self:{ID:"a610627c",Files:true,Clipboard:true},tabs:[{ID:"p/1",Site:"哔哩哔哩",Media:"BV0000000001:1",Title:"山野漫游 · 雪中的森林",Paused:false,Duration:2106,Time:772,Volume:.62,Rate:1,Ready:true,CanFull:true,ListCap:true,LibraryCap:true,ExploreCap:true,FeedCap:true}]}}
+ val={shutdown:window.power,online:true,features:Object.fromEntries("Files Clipboard Advanced Standby Favorites Lists Search Recommend Popular Ranking Fullscreen Volume Seek Rate PrevNext Danmu Covers History System Later".split(" ").map(k=>[k,true])),self:{ID:"a610627c",Files:true,Clipboard:true},tabs:[{ID:"p/1",Site:"哔哩哔哩",Media:"BV0000000001:1",Title:"山野漫游 · 雪中的森林",Paused:false,Duration:2106,Time:772,Volume:.62,Rate:1,Ready:true,CanFull:true,ListCap:true,LibraryCap:true,ExploreCap:true,FeedCap:true}]}}
  if(path==='power/prepare'){window.power.phase='prepared';window.power.id=crypto.randomUUID().replaceAll('-','')+'a'.repeat(16);window.power.delay=JSON.parse(body).Delay;val=window.power}
  if(path==='power/cancel'){window.power.phase='cancelled';window.power.note="手机已取消关机";val=window.power}
  if(path==='power/beat')val=window.power;
@@ -50,7 +50,7 @@ with sync_playwright() as pw:
  shot('a30pair')
  print('boot',err,m.locator('body').inner_text()[:90])
  m.click('#scan');m.wait_for_selector('#checkCode');shot('a30confirm');m.evaluate('window.deviceReady=true')
- m.wait_for_selector('#portal');m.get_by_text('山野漫游 · 雪中的森林',exact=True).first.wait_for();shot('a30home')
+ m.wait_for_selector('#portal');m.get_by_text('媒体遥控',exact=True).first.wait_for();shot('a30home')
  m.click('#powerCard');shot("a30choose");m.click("#rightNow");m.wait_for_selector('#doShutdown');m.wait_for_timeout(880);shot('a30now');m.click("#powerBack")
  m.click('#after30');m.wait_for_timeout(910);m.click('#doShutdown');m.wait_for_selector('#seconds');shot("a30count");m.click("#abortJob");m.get_by_text("手机已取消关机",exact=True).first.wait_for();m.click('#powerClose')
  print("App UI immediately + back, delayed + Android authentication mock + cancel OK")

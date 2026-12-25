@@ -16,13 +16,13 @@ func TestUpgradeAndFeedPermissions(t *testing.T) {
 	if err := os.MkdirAll(filepath.Dir(path), 0700); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(path, []byte(`{"Advanced":true,"Favorites":true,"Queue":false,"Covers":false}`), 0600); err != nil {
+	if err := os.WriteFile(path, []byte(`{"Advanced":true,"Favorites":true,"Queue":false,"LaterDelete":true,"Covers":false}`), 0600); err != nil {
 		t.Fatal(err)
 	}
 	h, lan := fixture()
 	h.loadOptions()
 	f := h.Options
-	if !f.Favorites || f.Covers || f.Queue || !f.Popular || !f.Ranking || f.History || f.Resume {
+	if !f.Favorites || f.Covers || f.LaterDelete || !f.Popular || !f.Ranking || f.History || f.Resume {
 		t.Fatal("migration", f)
 	}
 	owner := paired(t, h, lan)

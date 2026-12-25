@@ -106,7 +106,7 @@ func TestTwoClientsTLS(t *testing.T) {
 	code := h.Code
 	lan := h.handler(&h.Current)
 	st := state{ID: "client/1", Site: "哔哩哔哩", Media: "BV0000000003:1", LibraryCap: true, Ready: true, FeedCap: true}
-	a := &agent{Seen: time.Now(), Tabs: []state{st}, Queue: make(chan pending, 8), Version: "3.1.0"}
+	a := &agent{Seen: time.Now(), Tabs: []state{st}, Queue: make(chan pending, 8), Version: "3.1.5"}
 	h.Agents["client"] = a
 	h.Unlock()
 	web := func(path, body, key string) *httptest.ResponseRecorder {
@@ -177,7 +177,7 @@ func TestTwoClientsTLS(t *testing.T) {
 					t.Fatal("wrong jump")
 				}
 				data, _ = json.Marshal(map[string]string{"opened": item})
-				st.Media = item
+				st.Media, st.NativeWatch = item, p.Cmd.NativeWatch
 			}
 			h.Lock()
 			a.Tabs[0] = st
@@ -192,7 +192,7 @@ func TestTwoClientsTLS(t *testing.T) {
 			t.Fatal("no request", action)
 		}
 	}
-	active := func() bool { h.Lock(); defer h.Unlock(); q := h.shelf(st.ID).Watch; return q != nil && q.Started }
+	active := func() bool { h.Lock(); defer h.Unlock(); return a.Tabs[0].NativeWatch && !h.shelf(st.ID).busy() }
 	drive(true, "watchQueue", "")
 	drive(true, "playWatch", "BV0000000001:1")
 	if !active() {
@@ -229,9 +229,16 @@ func TestTwoClientsTLS(t *testing.T) {
 	st.EndMedia = st.Media
 	h.pump(a, st)
 	h.Unlock()
-	if len(a.Queue) != 1 || (<-a.Queue).Cmd.Item != "BV0000000002:1" {
-		t.Error("app did not advance from A to B after web unpaired")
-	} else {
-		t.Log("app advanced to B after web unpaired")
+	if len(a.Queue) != 0 {
+		t.Fatal("desktop tried to advance a native list")
+	}
+	h.Lock()
+	st.Media = "BV0000000002:1"
+	h.pump(a, st)
+	a.Tabs[0] = st
+	current := a.Tabs[0].Media
+	h.Unlock()
+	if !active() || current != st.Media {
+		t.Error("lost native results after web unpaired")
 	}
 }

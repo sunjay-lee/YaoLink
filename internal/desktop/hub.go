@@ -29,32 +29,34 @@ type device struct {
 	Files, Clipboard bool
 }
 type state struct {
-	TempCount, WatchCount                                    int
+	NativeWatch                                              bool
+	WatchIndex, WatchTotal                                   int
+	WatchCount                                               int
 	WatchKnown                                               bool
-	QueueMode                                                string
-	QueueActive, QueuePrev                                   bool
 	QueueRevision                                            uint64
 	Standby                                                  bool
 	ID                                                       string
-	Title, Site, Media, PartTitle                            string
+	Title, Site, Media, PartTitle, Cover                     string
 	Ready, ListCap, LibraryCap, FeedCap, ExploreCap, EndFull bool
 	EndID, EndMedia, Notice                                  string
-	Count                                                    int
-	Paused, Muted, Full, CanFull                             bool
-	Time, Duration, Volume, Rate                             float64
+
+	Paused, Muted, Full, CanFull bool
+	Time, Duration, Volume, Rate float64
 }
 type command struct {
-	Keys      []string `json:",omitempty"`
-	Ticket    string   `json:",omitempty"`
-	Start     string   `json:",omitempty"`
-	Mode      string   `json:",omitempty"`
-	Actor     string   `json:",omitempty"`
-	Revision  uint64   `json:",omitempty"`
+	NativeWatch bool     `json:",omitempty"`
+	WatchOID    string   `json:",omitempty"`
+	Keys        []string `json:",omitempty"`
+	Ticket      string   `json:",omitempty"`
+
+	Mode      string `json:",omitempty"`
+	Actor     string `json:",omitempty"`
+	Revision  uint64 `json:",omitempty"`
 	requested []string
 
-	ModeVersion                      uint64     `json:"-"`
-	Move                             *queueMove `json:"-"`
-	Position                         *int       `json:"-"` // set internally only, never from phone input
+	ModeVersion                      uint64      `json:"-"`
+	Move                             *nativeMove `json:"-"`
+	Position                         *int        `json:"-"` // set internally only, never from phone input
 	ID, Action, Item, Source, Origin string
 	Value                            float64
 }
@@ -63,6 +65,8 @@ type answer struct {
 	Data  json.RawMessage
 }
 type pending struct {
+	Automatic       bool
+	ResultOnly      bool
 	Cmd             command
 	Key             string
 	Reply           chan answer
@@ -73,11 +77,12 @@ type pending struct {
 	Standby         bool
 }
 type agent struct {
-	Version string
-	Seen    time.Time
-	Tabs    []state
-	Queue   chan pending
-	Waiting map[string]pending
+	FastUntil time.Time
+	Version   string
+	Seen      time.Time
+	Tabs      []state
+	Queue     chan pending
+	Waiting   map[string]pending
 }
 type hub struct {
 	StartupPrompt    sync.Mutex

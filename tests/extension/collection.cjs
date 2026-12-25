@@ -5,6 +5,9 @@ let posts = 0,
   views = 0,
   mid = 19,
   token = "fixture",
+  concurrentRemoval = false,
+  lost = false,
+  lag = null,
   commit = false,
   code = 0;
 global.cookieStore = {
@@ -38,14 +41,23 @@ global.fetch = async (url, o) => {
   }
   assert.equal(o.credentials, "include");
   if (u.pathname.endsWith("/nav")) return reply({ isLogin: true, mid });
-  if (u.pathname.endsWith("/toview"))
+  if (u.pathname.endsWith("/toview")) {
+    if (lag) {
+      const stale = lag;
+      lag = null;
+      return reply({ list: stale, count: stale.length });
+    }
     return reply({ list, count: list.length });
+  }
   assert.equal(u.pathname, "/x/v2/history/toview/del");
   assert.equal(o.method, "POST");
   assert.equal(o.redirect, "error");
   assert.deepEqual(Object.fromEntries(o.body), { aid: "57", csrf: "fixture" });
   posts++;
+  if (lost) lag = list;
   if (code === 0 && commit) list = list.filter((r) => r.aid !== 57);
+  if (concurrentRemoval) list = list.filter((r) => r.aid !== 58);
+  if (lost) throw Error("lost POST response");
   return { ok: true, json: async () => ({ code }) };
 };
 require("../../ui/extension/account.js");
@@ -81,6 +93,15 @@ const { read, addLater } = global.yaoAccount;
   assert(!JSON.stringify(result).includes(token));
   await addLater(key, "19", true);
   assert.equal(posts, 3);
+  list.unshift(valid);
+  lost = true;
+  assert.deepEqual(await addLater(key, "19", true), result);
+  assert.equal(posts, 4);
+  lost = false;
+  list.unshift(valid);
+  concurrentRemoval = true;
+  await assert.rejects(addLater(key, "19", true), /其他稿件同时被移除/);
+  assert.equal(posts, 5);
   console.log(
     "Collection resolve, multi-P, cache, viewer mismatch, aid scope, rate denial, readback and idempotent delete passed",
   );
