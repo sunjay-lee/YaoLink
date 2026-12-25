@@ -1,0 +1,40 @@
+{
+  "manifest_version": 3,
+  "name": "YaoLink · 局域网助手",
+  "version": "3.1.0",
+  "description": "在手机上直接浏览、点播 B 站视频，也可控制电脑上的网页播放器。",
+  "permissions": ["activeTab", "scripting", "alarms", "storage"],
+  "host_permissions": [
+    "http://127.0.0.1/*",
+    "https://api.bilibili.com/*",
+    "https://www.bilibili.com/*"
+  ],
+  "action": {
+    "default_title": "YaoLink · 连接此页面的视频"
+  },
+  "background": {
+    "service_worker": "worker.js"
+  },
+  "content_scripts": [
+    {
+      "matches": [
+        "https://www.bilibili.com/video/*",
+        "https://www.bilibili.com/en/video/*"
+      ],
+      "js": ["metadata.js"],
+      "world": "MAIN",
+      "run_at": "document_idle"
+    },
+    {
+      "matches": [
+        "https://www.bilibili.com/video/*",
+        "https://www.bilibili.com/en/video/*",
+        "https://www.bilibili.com/bangumi/play/*",
+        "https://www.bilibili.com/list/*",
+        "https://www.bilibili.com/medialist/play/*"
+      ],
+      "js": ["account.js", "playlist.js", "player.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}

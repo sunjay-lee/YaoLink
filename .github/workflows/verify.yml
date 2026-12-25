@@ -1,0 +1,79 @@
+name: Build and test
+on:
+  push:
+    branches: [main]
+    tags: ['v*']
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+concurrency:
+  group: verify-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 22
+    env:
+      GOFLAGS: -buildvcs=false -mod=vendor
+      GOPROXY: 'off'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version-file: go.mod
+          cache: false
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: '24'
+          package-manager-cache: false
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Check tracked files and release metadata
+        run: python3 scripts/preflight.py
+      - name: Verify Go and extension code
+        run: |
+          set -euo pipefail
+          go vet ./...
+          GOOS=windows GOARCH=amd64 go vet ./...
+          YAOLINK_INTEROP=1 go test -race -count=1 -timeout=240s ./...
+          for f in tests/*.cjs; do node "$f"; done
+      - name: Build Windows x64
+        run: |
+          mkdir -p dist
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe .
+          cp LICENSE THIRD_PARTY.md web/licenses.txt dist/
+      - name: Prepare ZXing and check QR decoding
+        run: |
+          set -euo pipefail
+          export ZXING="$RUNNER_TEMP/zxing.jar"
+          curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$ZXING"
+          echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING" | sha256sum -c -
+          bash tests/qr_batch.sh
+      - name: Compile and verify Android with a disposable test key
+        run: |
+          set -euo pipefail
+          umask 077
+          if [[ ! -x "$ANDROID_HOME/build-tools/35.0.0/aapt2" || ! -f "$ANDROID_HOME/platforms/android-35/android.jar" ]]; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'build-tools;35.0.0' 'platforms;android-35'
+          fi
+          export ZXING="$RUNNER_TEMP/zxing.jar" KEYSTORE="$RUNNER_TEMP/ci.p12" APK_OUT="$RUNNER_TEMP/ci.apk"
+          trap 'rm -f "$KEYSTORE" "$APK_OUT"' EXIT
+          KS_PASS="$(openssl rand -hex 24)"
+          export KS_PASS
+          keytool -genkeypair -keystore "$KEYSTORE" -storepass:env KS_PASS -storetype PKCS12 -alias ci -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=YaoLink CI'
+          bash android/build.sh
+          "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK_OUT"
+      - name: Save unfinalized Windows build
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: YaoLink-win-x64-ci
+          path: dist/
+          if-no-files-found: error
+          retention-days: 7

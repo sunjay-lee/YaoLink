@@ -1,0 +1,554 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      name="viewport"
+      content="width=device-width,initial-scale=1,viewport-fit=cover"
+    />
+    <meta name="theme-color" content="#121713" />
+    <title>YaoLink · 局域网助手</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/ui.css" />
+  </head>
+  <body class="mobile">
+    <main>
+      <header>
+        <div class="line phoneBrand">
+          <button
+            id="menuBtn"
+            class="plain"
+            aria-label="打开导航"
+            aria-expanded="false"
+            aria-controls="side"
+            hidden
+          >
+            <i data-icon="menu"></i></button
+          ><button class="brand" data-place="start" aria-label="返回首页">
+            <img src="/logo.svg" alt="" /><span>YaoLink</span>
+          </button>
+        </div>
+        <div class="line">
+          <button id="mode" class="plain" hidden>简洁版</button
+          ><button class="plain" id="reloadLib" hidden>
+            <i data-icon="refresh"></i
+            ><span id="reloadLabel">刷新</span></button
+          ><button id="link" class="tag" aria-label="连接设置">等待配对</button>
+        </div>
+      </header>
+      <section id="nativePair" hidden>
+        <div class="scanArt">
+          <i data-icon="pc"></i><i data-icon="phone"></i>
+        </div>
+        <small>YaoLink　/　安全配对</small>
+        <h1 id="scanTitle">连接你的电脑</h1>
+        <p id="scanHelp">
+          在电脑管理页打开「连接设备」，开启连接并生成 App 配对码。
+        </p>
+        <b id="checkCode" hidden></b>
+        <button id="scan" class="primary">
+          <i data-icon="scan"></i>扫描电脑二维码
+        </button>
+        <button id="tryAgain" class="secondary" hidden>重新连接</button>
+        <p id="nativeError" role="status"></p>
+        <small>首次配对后自动重连 · 双向加密</small>
+      </section>
+      <section id="pair">
+        <div class="devicesArt">
+          <i data-icon="pc"></i><span>···</span><i data-icon="phone"></i>
+        </div>
+        <h1>配对这台电脑</h1>
+        <p>输入电脑管理页显示的 8 位配对码</p>
+        <form id="form">
+          <input
+            id="pin"
+            type="text"
+            inputmode="numeric"
+            autocomplete="one-time-code"
+            maxlength="8"
+            pattern="[0-9]{8}"
+            required
+            placeholder="00000000"
+            aria-label="配对码"
+          /><button class="primary">连接电脑</button>
+        </form>
+        <p id="error" role="alert"></p>
+      </section>
+      <dialog id="grab">
+        <h2>收到文件</h2>
+        <p>下载码限领取一次，请确认来自信任的电脑。</p>
+        <button class="primary" id="acceptFile">下载文件</button
+        ><button id="declineFile" class="plain">关闭</button>
+      </dialog>
+      <section id="remote" hidden>
+        <dialog id="side" aria-label="功能菜单">
+          <div class="line apart">
+            <div class="brand"><img src="/logo.svg" alt="" />YaoLink</div>
+            <button class="plain" id="sideClose" aria-label="收起菜单">
+              <i data-icon="close"></i>
+            </button>
+          </div>
+          <nav>
+            <button data-place="start"><i data-icon="home"></i>首页</button>
+            <details id="biliMenu">
+              <summary>
+                <i data-icon="remote"></i>B 站控制<span>⌄</span>
+              </summary>
+              <div>
+                <button data-place="media" class="subItem" id="mediaTab">
+                  <i data-icon="remote"></i>播放遥控
+                </button>
+                <button data-place="discover" class="subItem" id="sideDiscover">
+                  <i data-icon="compass"></i>发现
+                </button>
+                <button data-place="mine" class="subItem" id="sideMine">
+                  <i data-icon="user"></i>我的
+                </button>
+                <button data-place="queue" class="subItem" id="sideQueue">
+                  <i data-icon="queue"></i>播放队列
+                </button>
+              </div>
+            </details>
+            <button data-place="files" id="xTab">
+              <i data-icon="transfer"></i>文件传输
+            </button>
+            <button data-place="clips"><i data-icon="clip"></i>剪贴板</button>
+            <button data-place="connection">
+              <i data-icon="sliders"></i>连接设置
+            </button>
+          </nav>
+          <small>YaoLink 3.1.0</small>
+        </dialog>
+        <section id="portal">
+          <div class="portalTitle">
+            <h1>我的电脑</h1>
+            <small id="hostLabel"></small>
+          </div>
+          <section class="hero">
+            <button id="biliCard" data-place="media">
+              <span class="heroLabel"
+                ><i data-icon="remote"></i>B 站控制<i data-icon="arrow"></i
+              ></span>
+              <strong id="liveTitle">选择想看的视频</strong
+              ><span id="liveState"></span>
+              <span class="graphic" aria-hidden="true"
+                ><svg viewBox="0 0 120 120">
+                  <g fill="none" stroke="currentColor" stroke-width="4">
+                    <circle cx="60" cy="60" r="54" opacity=".16" />
+                    <circle cx="60" cy="60" r="43" opacity=".34" />
+                    <circle cx="60" cy="60" r="32" />
+                  </g>
+                  <path fill="currentColor" d="M52 44v32l25-16Z" /></svg
+              ></span>
+            </button>
+            <div id="portalShortcuts">
+              <button data-place="discover">
+                <i data-icon="compass"></i>发现</button
+              ><button data-place="mine">
+                <i data-icon="favorites"></i>我的
+              </button>
+            </div>
+          </section>
+          <div class="tileRow">
+            <button data-place="files">
+              <i data-icon="transfer"></i><b>文件传输</b
+              ><small id="fileInfo">收发文件</small>
+            </button>
+            <button data-place="clips">
+              <i data-icon="clip"></i><b>剪贴板</b
+              ><small id="clipInfo">文字与图片</small>
+            </button>
+          </div>
+          <button class="connectCard" data-place="connection">
+            <i data-icon="sliders"></i>连接设置<i data-icon="arrow"></i>
+          </button>
+        </section>
+        <section id="exchange" class="panel" hidden>
+          <div class="line apart">
+            <h2 id="transferTitle">文件传输</h2>
+            <button id="refreshBox" class="plain" type="button">刷新</button>
+          </div>
+          <div id="pcChoice" hidden>
+            <div class="line devicePicker">
+              <select aria-label="传输对象" id="peer"></select>
+              <label><input id="gFiles" type="checkbox" />文件</label>
+              <label><input id="gClip" type="checkbox" />剪贴板</label>
+            </div>
+          </div>
+          <p id="grantInfo"></p>
+          <div id="handoff" hidden>
+            <div class="sendGrid">
+              <div id="fileBlock" hidden>
+                <input type="file" hidden id="files" multiple />
+                <button id="drop" type="button">
+                  <i data-icon="upload"></i><b>选择文件发送</b
+                  ><small>支持多选 · 中断后重选原文件可续传</small>
+                </button>
+              </div>
+              <div id="clipBlock" hidden>
+                <textarea
+                  id="draft"
+                  placeholder="在这里粘贴文字、链接或图片"
+                  maxlength="16384"
+                  aria-label="要分享的内容"
+                ></textarea>
+                <div class="line clipBtns">
+                  <input
+                    hidden
+                    type="file"
+                    id="imagePicker"
+                    accept="image/png,image/jpeg,image/webp,image/gif"
+                  />
+                  <button id="addPicture">选图片</button
+                  ><button id="readClip" hidden>粘贴</button
+                  ><button id="sendClip" class="primary">发送</button>
+                </div>
+                <div class="line" id="preview" hidden>
+                  <img alt="待发送图片" id="draftImage" /><button
+                    class="plain"
+                    id="clearImage"
+                  >
+                    移除图片
+                  </button>
+                </div>
+              </div>
+            </div>
+            <div class="line" id="progRow" hidden>
+              <progress max="100" id="prog"></progress
+              ><button id="stopSend" class="plain">取消</button>
+            </div>
+            <div class="line">
+              <button class="primary" id="resumeSend" hidden>继续传输</button
+              ><button class="plain" id="dismissSend" hidden>收起任务</button>
+            </div>
+            <div id="sendInfo" role="status"></div>
+            <div class="line apart">
+              <h3>传输记录</h3>
+              <small id="recordTime">文件 24 小时</small>
+            </div>
+            <div id="parcels"></div>
+            <p id="transferHint">
+              手机上传的文件自动保存到电脑。移除记录不会删除电脑原件或已保存文件。文件夹下载为
+              ZIP，需一次下载完成。
+            </p>
+          </div>
+        </section>
+        <div id="mediaView" hidden>
+          <div id="addTarget" hidden>
+            <small>加入至</small>
+            <div id="targetSwitch" role="group" aria-label="默认加入队列">
+              <button id="toTemp" aria-pressed="true">
+                临时队列 <span id="tempN"></span>
+              </button>
+              <button id="toWatch" aria-pressed="false">
+                稍后再看 <span id="watchN"></span>
+              </button>
+            </div>
+            <button
+              id="followSwitch"
+              aria-label="自动跟随播放队列"
+              aria-pressed="true"
+            >
+              跟随
+            </button>
+          </div>
+          <label class="source" id="playerChoice"
+            ><i data-icon="pc"></i
+            ><select id="target" aria-label="选择播放器"></select
+            ><i data-icon="caret"></i
+          ></label>
+          <div id="browse" hidden>
+            <div class="line apart pageHeading">
+              <h1 id="pageTitle"></h1>
+              <select aria-label="排行榜分区" id="rankArea" hidden>
+                <option value="0">全站榜</option>
+                <option value="1">动画</option>
+                <option value="3">音乐</option>
+                <option value="4">游戏</option>
+                <option value="5">娱乐</option>
+                <option value="36">知识</option>
+                <option value="188">科技</option>
+                <option value="160">生活</option>
+                <option value="181">影视</option>
+                <option value="129">舞蹈</option>
+              </select>
+            </div>
+            <form id="searchBox" hidden>
+              <i data-icon="find"></i
+              ><input
+                id="keyword"
+                type="search"
+                enterkeyhint="search"
+                placeholder="搜索 B 站视频"
+                autocomplete="off"
+                aria-label="搜索 B 站视频"
+                maxlength="80"
+              />
+              <button class="primary">搜索</button>
+            </form>
+            <div id="libraryBar" hidden>
+              <button id="recBtn" data-feed="recommend">
+                <i data-icon="compass"></i>推荐
+              </button>
+              <button id="popularBtn" data-feed="popular">
+                <i data-icon="hot"></i>热门
+              </button>
+              <button id="rankBtn" data-feed="ranking">
+                <i data-icon="ranks"></i>排行榜
+              </button>
+              <button id="updatesBtn" data-feed="updates" hidden>
+                <i data-icon="play"></i>动态
+              </button>
+              <button id="historyBtn" data-feed="history">
+                <i data-icon="history"></i>历史
+              </button>
+              <button id="favBtn" data-feed="folders">
+                <i data-icon="favorites"></i>收藏夹
+              </button>
+              <button id="laterBtn" data-feed="later">
+                <i data-icon="later"></i>稍后再看
+              </button>
+            </div>
+            <div id="browsePick" hidden>
+              <select id="dest" aria-label="点播到哪一个播放器"></select>
+            </div>
+            <div hidden id="noSource"></div>
+            <button id="retrySource" class="secondary" hidden>
+              重新检测扩展
+            </button>
+            <div id="queueControls" hidden>
+              <div id="queueSources" aria-label="队列来源">
+                <button id="useLocal">临时队列</button>
+                <button id="useAccount">稍后再看</button>
+              </div>
+              <div class="line apart" id="queueActions">
+                <button id="playAll" class="primary">
+                  <i data-icon="play"></i>播放全部
+                </button>
+                <small id="orderHelp"></small
+                ><button id="manageQ" class="plain" hidden>多选</button>
+              </div>
+              <p id="syncHint" role="status"></p>
+            </div>
+            <div id="removeTools" hidden>
+              <button id="selectPage">全选本页</button
+              ><button id="removeSel">移除所选</button
+              ><button id="finishSel">完成</button>
+            </div>
+            <div id="inlineList"></div>
+          </div>
+          <nav id="dock" hidden aria-label="切换页面">
+            <button data-view="control" id="homeBtn">
+              <i data-icon="remote"></i>遥控
+            </button>
+            <button data-view="discover" id="discoverBtn">
+              <i data-icon="compass"></i>发现
+            </button>
+            <button data-view="mine" id="mineBtn">
+              <i data-icon="user"></i>我的
+            </button>
+            <button data-view="queue" id="queueBtn">
+              <i data-icon="queue"></i>队列<span id="queueName" hidden></span>
+            </button>
+          </nav>
+          <div id="controller">
+            <section id="now">
+              <div class="wave" aria-hidden="true"></div>
+              <div>
+                <small id="site"></small>
+                <h2 id="title"></h2>
+                <span id="part" hidden></span>
+              </div>
+              <i id="openList" data-icon="list" hidden></i>
+            </section>
+            <div id="timeline">
+              <input
+                id="seek"
+                type="range"
+                min="0"
+                max="100"
+                step="0.1"
+                aria-label="播放进度"
+              />
+              <div class="apart line">
+                <small id="elapsed"></small><small id="duration"></small>
+              </div>
+            </div>
+            <div id="transport" class="line apart">
+              <button data-act="prev" title="上一集" aria-label="上一集">
+                <i data-icon="prev"></i>
+              </button>
+              <button data-act="skip" data-n="-10" aria-label="后退 10 秒">
+                <i data-icon="back"></i><small>10</small>
+              </button>
+              <button
+                data-act="toggle"
+                id="toggle"
+                aria-label="播放或暂停"
+              ></button>
+              <button data-act="skip" data-n="10" aria-label="前进 10 秒">
+                <i data-icon="forward"></i><small>10</small>
+              </button>
+              <button data-act="next" title="下一集" aria-label="下一集">
+                <i data-icon="next"></i>
+              </button>
+            </div>
+            <button class="plain" id="queueStatus" hidden></button>
+            <div id="webControls">
+              <div id="volBar" class="slab line">
+                <button
+                  data-act="mute"
+                  id="mute"
+                  aria-label="播放器静音"
+                ></button
+                ><input
+                  id="volume"
+                  type="range"
+                  min="0"
+                  max="100"
+                  aria-label="播放器音量"
+                /><small id="level"></small>
+              </div>
+              <div class="rowtitle" id="rateLabel">播放速度</div>
+              <div class="speeds line" id="speeds"></div>
+              <div class="extras line">
+                <button data-act="danmu"><i data-icon="danmu"></i>弹幕</button
+                ><button id="full" data-act="fullscreen">
+                  <i data-icon="wide"></i><span id="fullLabel">全屏</span>
+                </button>
+              </div>
+            </div>
+            <div id="sysControls">
+              <div id="sysVolume" class="rowtitle">电脑音量</div>
+              <div class="line extras">
+                <button data-act="down" aria-label="音量减">
+                  <i data-icon="down"></i></button
+                ><button data-act="mute" aria-label="静音">
+                  <i data-icon="mute"></i></button
+                ><button data-act="up" aria-label="音量加">
+                  <i data-icon="up"></i>
+                </button>
+              </div>
+              <button data-act="stop" class="secondary">
+                <i data-icon="stop"></i>停止播放
+              </button>
+              <p id="hint"></p>
+            </div>
+            <div id="startBrowse" hidden>
+              <button class="secondary" id="goDiscover">
+                <i data-icon="compass"></i>去 B 站选片
+              </button>
+            </div>
+          </div>
+        </div>
+      </section>
+      <div id="toast" hidden role="status"></div>
+    </main>
+    <dialog id="phoneSettings">
+      <div class="line apart">
+        <h2>连接设置</h2>
+        <button class="plain" id="backPhone" aria-label="关闭连接设置">
+          <i data-icon="close"></i>
+        </button>
+      </div>
+      <div class="detail">
+        <small>电脑地址</small><strong id="address"></strong>
+      </div>
+      <div class="detail">
+        <small>本机连接</small><strong id="channelName"></strong>
+      </div>
+      <div class="detail">
+        <small>浏览器扩展</small><strong id="bridgeStatus"></strong>
+      </div>
+      <div id="followPref">
+        <label
+          ><input type="checkbox" id="autoQueue" checked />
+          自动跟随播放队列</label
+        ><small
+          >从队列开始播放时，默认加入目标随之切换。长按「＋」可仅这一次加入另一队列。</small
+        >
+      </div>
+      <p id="securityText">
+        同一局域网内通过 HTTP 连接，请仅在可信网络中使用。
+      </p>
+      <button id="leave" class="secondary">解除配对</button>
+    </dialog>
+    <dialog id="sheet" aria-labelledby="sheetTitle">
+      <div class="sheetTop">
+        <div class="handle"></div>
+        <div class="line apart">
+          <h2 id="sheetTitle">播放列表</h2>
+          <button id="refreshList" class="plain" aria-label="刷新播放列表">
+            <i data-icon="refresh"></i>刷新
+          </button>
+          <button id="dismiss" aria-label="关闭播放列表">
+            <i data-icon="close"></i>
+          </button>
+        </div>
+        <div class="line" id="sections" hidden>
+          <button id="parts"></button><button id="season"></button>
+          <button id="locate" class="plain">定位当前</button>
+        </div>
+        <div id="seriesBar" hidden>
+          <button id="seriesButton">从本集连播</button>
+          <button id="groupPlay">播全部</button
+          ><button id="groupPlus">＋ 临时</button>
+          <button id="pickRows">管理</button>
+        </div>
+        <div id="groupTools" hidden>
+          <button id="selectGroup">全选</button
+          ><button id="plusSel">加入</button><button id="minusSel">移除</button
+          ><button id="endPick">完成</button>
+        </div>
+        <div id="sheetTarget" hidden>
+          <button class="plain" id="swapDest"></button
+          ><small id="seriesLabel"></small>
+        </div>
+        <div id="filter" hidden>
+          <i data-icon="find"></i
+          ><input
+            type="search"
+            placeholder="搜索标题或集数"
+            autocomplete="off"
+            id="query"
+            aria-label="搜索标题或集数"
+          />
+        </div>
+        <div class="line apart" id="libTools" hidden>
+          <button class="plain" id="foldersBack">
+            <i data-icon="left"></i>收藏夹
+          </button>
+          <small id="libInfo"></small>
+          <button class="plain" id="clearQ">清空</button>
+        </div>
+        <div id="listStatus" role="status"></div>
+      </div>
+      <div id="rows"></div>
+      <div id="paging" hidden>
+        <button id="prevPage">上一页</button><small id="pageNo"></small
+        ><button id="nextPage">下一页</button>
+      </div>
+      <div id="choice" hidden>
+        <div id="choiceTitle"></div>
+        <div class="line" id="choices"></div>
+        <button id="cancelChoice" class="plain">取消</button>
+      </div>
+    </dialog>
+    <dialog id="checkBatch" aria-labelledby="checkTitle">
+      <div class="handle"></div>
+      <small id="batchScope"></small>
+      <h2 id="checkTitle"></h2>
+      <p id="checkDetails"></p>
+      <ol id="checkNames"></ol>
+      <progress id="batchProgress" max="1" value="0" hidden></progress>
+      <p id="batchStatus" role="status"></p>
+      <div class="line">
+        <button id="abortBatch" class="secondary">取消</button
+        ><button id="okBatch" class="primary">确认</button>
+      </div>
+    </dialog>
+    <script src="/icons.js"></script>
+    <script src="/link.js"></script>
+    <script src="/phone.js"></script>
+  </body>
+</html>

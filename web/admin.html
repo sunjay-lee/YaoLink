@@ -1,0 +1,390 @@
+<!doctype html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width,initial-scale=1" />
+    <title>YaoLink · 局域网助手 管理中心</title>
+    <link rel="icon" href="/logo.svg" />
+    <link rel="stylesheet" href="/ui.css" />
+  </head>
+  <body class="desktop">
+    <main>
+      <header>
+        <div class="brand">
+          <img src="/logo.svg" alt="" />YaoLink <small>局域网助手</small>
+        </div>
+        <span id="status" class="tag">尚未开启</span>
+      </header>
+      <button id="pairAlert" class="primary" hidden>
+        <i data-icon="phone"></i>有手机等待配对 · 查看请求
+      </button>
+      <div class="workspace">
+        <aside>
+          <nav class="rail" aria-label="管理中心">
+            <button data-panel="connect"><i data-icon="pc"></i>连接设备</button>
+            <button data-panel="media">
+              <i data-icon="remote"></i>媒体设置
+            </button>
+            <button data-panel="transfer">
+              <i data-icon="transfer"></i>文件互传
+            </button>
+            <button data-panel="app">
+              <i data-icon="sliders"></i>应用设置
+            </button>
+          </nav>
+          <small class="build">YaoLink　3.1.0</small>
+        </aside>
+        <div class="workArea">
+          <div class="headline">
+            <h1 id="heading">连接设备</h1>
+            <p id="subhead"></p>
+          </div>
+          <div id="pane-connect" class="connectGrid">
+            <section class="panel connect">
+              <h2>局域网连接</h2>
+              <div class="line">
+                <select id="nets" aria-label="电脑网卡"></select
+                ><button id="start" class="primary">开启连接</button>
+              </div>
+              <p id="tip">
+                请选择手机所在网络的 Wi-Fi
+                或以太网网卡。仅在可信的家庭网络中使用。
+              </p>
+              <div class="netPrefs">
+                <label
+                  ><input type="checkbox" id="autoLAN" />
+                  启动后自动恢复此网络</label
+                >
+                <label
+                  ><input type="checkbox" id="compat" /> Web 兼容访问</label
+                >
+              </div>
+              <div id="waiting">
+                <div class="devicesArt">
+                  <i data-icon="pc"></i><span>···</span
+                  ><i data-icon="phone"></i>
+                </div>
+                开启连接后，在这里扫码配对
+              </div>
+              <div class="connectModes" hidden id="connectModes">
+                <button aria-pressed="true" id="appMode">
+                  <i data-icon="phone"></i>Android App</button
+                ><button id="webMode">
+                  <i data-icon="compass"></i>Web 浏览器
+                </button>
+              </div>
+              <section id="appConnect" hidden>
+                <div id="appOffer">
+                  <div class="joinArt">
+                    <i data-icon="pc"></i>···<i data-icon="phone"></i>
+                  </div>
+                  <strong>安全连接手机</strong>
+                  <p>首次扫码后，App 会记住这台电脑。</p>
+                  <button id="invite" class="primary">生成 App 配对码</button>
+                </div>
+                <div id="appScan" hidden>
+                  <img id="appQR" alt="一次性 App 配对码" />
+                  <p>打开 YaoLink App 扫码 · <span id="life"></span></p>
+                  <button id="refreshAppCode" class="plain">刷新配对码</button>
+                </div>
+                <div id="approval" hidden>
+                  <strong id="appName"></strong>
+                  <p>核对手机上的设备识别码</p>
+                  <b id="verify"></b>
+                  <div class="line">
+                    <button id="reject">拒绝</button
+                    ><button class="primary" id="approve">信任这台手机</button>
+                  </div>
+                </div>
+                <small>双向 TLS 1.3　·　端口 39822</small>
+              </section>
+              <div id="active" hidden>
+                <img id="qr" alt="手机配对二维码" />
+                <div>
+                  <strong>手机浏览器扫码</strong>
+                  <p>也可手动打开下方地址，输入配对码</p>
+                  <a id="addr"></a>
+                  <div id="code"></div>
+                  <div class="line">
+                    <small id="ttl"></small
+                    ><button class="plain" id="rotate">换一组</button>
+                  </div>
+                </div>
+              </div>
+            </section>
+            <div class="rightStack">
+              <section class="panel">
+                <div class="line apart">
+                  <h2>已配对设备</h2>
+                  <small id="number"></small>
+                </div>
+                <div id="devices"></div>
+                <p id="sharedIP" hidden>
+                  同一地址有多个连接。App 和 Web
+                  可同时使用，传文件时请核对入口和编号。
+                </p>
+                <p id="powerTip">仅已信任的 App 可单独授权远程关机。</p>
+                <button id="cancelShutdown" hidden>取消关机</button>
+              </section>
+              <section class="panel browserPanel">
+                <div class="line apart">
+                  <h2>浏览器扩展</h2>
+                  <i data-icon="remote"></i>
+                </div>
+                <p id="bridgeInfo"></p>
+                <button class="secondary" data-goto="media">
+                  管理媒体与扩展<i data-icon="arrow"></i>
+                </button>
+              </section>
+            </div>
+          </div>
+          <div id="pane-media" hidden>
+            <section class="panel">
+              <div class="line apart">
+                <h2>网页播放器</h2>
+                <span class="tag" id="linked">等待连接</span>
+              </div>
+              <p>
+                保持装有扩展的浏览器运行，就能从手机直接选片。扩展位于 EXE 旁的
+                Extension 文件夹。升级旧版后请在浏览器重新选择这个目录。
+              </p>
+              <details id="steps">
+                <summary>安装与更新步骤</summary>
+                <ol>
+                  <li>点击下方按钮，导出扩展并在资源管理器中打开它。</li>
+                  <li>
+                    在电脑浏览器地址栏打开扩展页，开启「开发人员模式」。<code
+                      >edge://extensions/</code
+                    ><code>chrome://extensions/</code>
+                  </li>
+                  <li>
+                    点击「加载解压缩的扩展」，选择刚打开的整个
+                    <b>Extension</b> 文件夹。
+                  </li>
+                  <li>
+                    升级时请重新加载扩展，确认版本为 3.1.0，允许访问
+                    api.bilibili.com，再刷新已打开的 B
+                    站页面。其他网站可点击扩展图标临时接入。
+                  </li>
+                </ol>
+              </details>
+              <button id="exp" class="secondary">导出并打开扩展文件夹</button>
+              <p id="path"></p>
+            </section>
+            <section class="panel settings">
+              <div class="line apart">
+                <h2>手机功能权限</h2>
+                <div class="line presets">
+                  <button id="simpleSet">仅简洁版</button
+                  ><button id="proSet">全部媒体</button>
+                </div>
+              </div>
+              <p>
+                已开放的个人列表对所有已配对手机可见。「全部媒体」不会自动开启稍后再看的添加或移除权限。
+              </p>
+              <div id="prefNav" class="segment"></div>
+              <div id="settings"></div>
+              <div id="saveNote" role="status"></div>
+            </section>
+          </div>
+          <div id="pane-transfer" hidden>
+            <section id="exchange" class="panel" hidden>
+              <div class="line apart">
+                <div class="segment">
+                  <button data-channel="files" aria-pressed="true">文件</button
+                  ><button data-channel="clips">剪贴板</button>
+                </div>
+                <button id="refreshBox" class="plain" type="button">
+                  刷新
+                </button>
+              </div>
+              <div id="moduleSettings"></div>
+              <details id="directory">
+                <summary>接收文件保存位置</summary>
+                <div id="dirSet">
+                  <label for="saveDir">手机发来文件的保存目录</label>
+                  <div class="line">
+                    <input
+                      id="saveDir"
+                      aria-label="电脑保存路径"
+                      placeholder="本机接收目录"
+                    /><button id="browseDir">浏览</button
+                    ><button id="saveFolder" class="primary">保存路径</button
+                    ><button id="openDir">打开目录</button>
+                  </div>
+                </div>
+              </details>
+              <div id="pcChoice" hidden>
+                <div class="line devicePicker">
+                  <select aria-label="传输对象" id="peer"></select>
+                  <label><input id="gFiles" type="checkbox" />文件</label>
+                  <label><input id="gClip" type="checkbox" />剪贴板</label>
+                </div>
+              </div>
+              <p id="grantInfo"></p>
+              <div id="handoff" hidden>
+                <div class="pcSend">
+                  <div>
+                    <div class="sendGrid">
+                      <div id="fileBlock" hidden>
+                        <div id="direct">
+                          <button id="nativeDrop" class="primary">
+                            打开 Windows 直传窗口
+                          </button>
+                          <small
+                            >拖入原文件或文件夹，无需暂存。也可粘贴本机完整路径。</small
+                          >
+                          <div class="line">
+                            <input
+                              id="directPath"
+                              aria-label="直接分享路径"
+                              placeholder="文件或文件夹的绝对路径"
+                            /><button id="publish">分享</button>
+                          </div>
+                        </div>
+                        <input type="file" hidden id="files" multiple /><input
+                          type="file"
+                          hidden
+                          id="pickTree"
+                          webkitdirectory
+                          multiple
+                        />
+                        <button id="drop" type="button">
+                          <i data-icon="upload"></i><b>网页拖放 · 选择文件</b
+                          ><small
+                            >支持文件夹 · 需暂存，大文件建议用上方直传</small
+                          ></button
+                        ><button class="plain" id="folderPick">
+                          选择文件夹发送
+                        </button>
+                      </div>
+                      <div id="clipBlock" hidden>
+                        <textarea
+                          id="draft"
+                          placeholder="在这里粘贴文字、链接或图片"
+                          maxlength="16384"
+                          aria-label="要分享的内容"
+                        ></textarea>
+                        <div class="line clipBtns">
+                          <input
+                            hidden
+                            type="file"
+                            id="imagePicker"
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                          />
+                          <button id="addPicture">选图片</button
+                          ><button id="readClip" hidden>粘贴</button
+                          ><button id="sendClip" class="primary">发送</button>
+                        </div>
+                        <div class="line" id="preview" hidden>
+                          <img alt="待发送图片" id="draftImage" /><button
+                            class="plain"
+                            id="clearImage"
+                          >
+                            移除图片
+                          </button>
+                        </div>
+                      </div>
+                    </div>
+                    <div class="line" id="progRow" hidden>
+                      <progress max="100" id="prog"></progress
+                      ><button id="stopSend" class="plain">取消</button>
+                    </div>
+                    <div class="line">
+                      <button class="primary" id="resumeSend" hidden>
+                        继续传输</button
+                      ><button class="plain" id="dismissSend" hidden>
+                        收起任务
+                      </button>
+                    </div>
+                    <div id="sendInfo" role="status"></div>
+                  </div>
+                  <div class="logPanel">
+                    <div class="line apart">
+                      <h3>传输记录</h3>
+                      <small>文件 24 小时 · 剪贴板 30 分钟</small>
+                    </div>
+                    <div id="parcels"></div>
+                    <p>
+                      手机上传的文件自动保存到电脑。移除记录不会删除电脑原件或已保存文件。文件夹下载为
+                      ZIP，需一次下载完成。
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </section>
+          </div>
+          <div id="pane-app" hidden>
+            <section class="panel">
+              <h2>启动和托盘</h2>
+              <div class="settingRow">
+                <div>
+                  <b>开机自启动</b>
+                  <p>
+                    登录 Windows
+                    后安静地启动到托盘。可在「连接设备」勾选自动恢复家庭网络。
+                  </p>
+                </div>
+                <button id="toggleStart" class="secondary">检查中</button>
+              </div>
+              <p class="waitingNative" role="status" id="startupPending" hidden>
+                请在 Windows 的 YaoLink 确认窗口中选择「是」或「否」。
+              </p>
+              <div class="settingRow">
+                <div>
+                  <b>登录后打开 B 站</b>
+                  <p>
+                    自动恢复网络后，若扩展尚未连接，用默认浏览器打开 B
+                    站首页。请在该浏览器安装扩展。
+                  </p>
+                </div>
+                <label class="startupOption"
+                  ><input type="checkbox" id="browserAtLogin" /> 启用</label
+                >
+              </div>
+              <div class="settingRow">
+                <div>
+                  <b>重启应用</b>
+                  <p>
+                    重启后尝试恢复原网卡。App 保留信任，Web
+                    需重新配对。临时分享和队列将清空。
+                  </p>
+                </div>
+                <button id="restartApp">重启</button>
+              </div>
+              <div class="settingRow">
+                <div>
+                  <b>退出 YaoLink</b>
+                  <p>关掉网页后程序仍在运行。右键托盘图标也能打开菜单。</p>
+                </div>
+                <button id="quit">退出</button>
+              </div>
+            </section>
+            <section class="panel about">
+              <div class="line apart">
+                <h2>YaoLink · 3.1.0</h2>
+                <a href="/licenses.txt" target="_blank" rel="noopener"
+                  >项目与第三方许可</a
+                >
+              </div>
+              <p>局域网助手 · Windows x64</p>
+            </section>
+          </div>
+        </div>
+      </div>
+      <dialog id="fileCode">
+        <h2>一次性文件下载</h2>
+        <img id="oneQR" alt="单文件下载码" />
+        <p>
+          同一子网内，持码者无需配对即可领取一个下载链接，支持同一地址续传。5
+          分钟内有效，关闭窗口不会撤销，删除文件即可撤销。
+        </p>
+        <button id="hideCode" class="secondary">关闭</button>
+      </dialog>
+      <div id="toast" role="status" hidden></div>
+    </main>
+    <script src="/icons.js"></script>
+    <script src="/link.js"></script>
+    <script src="/admin.js"></script>
+  </body>
+</html>
