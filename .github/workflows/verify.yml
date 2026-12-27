@@ -14,7 +14,8 @@ concurrency:
 
 jobs:
   check:
-    runs-on: ubuntu-24.04
+    # The credential provider layout checks require MinGW-w64 headers >= 12.
+    runs-on: ubuntu-26.04
     timeout-minutes: 22
     env:
       GOFLAGS: -buildvcs=false -mod=vendor

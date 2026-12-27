@@ -4,6 +4,8 @@
 
 在 Linux 或 WSL x64 下使用 Go 1.27.5、JDK 21、GNU C++、MinGW-w64 x64 POSIX、binutils、Python 3.11+。保留 go.work 和两份 vendor。下文说明 Android 签名环境变量。完整包不含开发者私钥。
 
+完整 Windows 构建需要 MinGW-w64 12 或更新的头文件。检查 `mingw-w64-common` 的版本，GCC 的版本号与头文件版本相互独立。Ubuntu 24.04 默认安装的 11.0.1 缺少 `WTSINFOEXW` 等会话结构定义，无法完成锁屏状态的编译期布局检查。已验证 Debian 13 的 12.0.0 和 Ubuntu 26.04 的 13.0.0 交叉编译工具包。请保留 `unlock/provider/smoke.cpp` 中的结构和常量检查。
+
 ```sh
 python3 scripts/preflight.py
 bash scripts/build-full.sh --windows-only

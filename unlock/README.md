@@ -29,7 +29,7 @@
 
 ## 构建和验证
 
-使用 Linux 或 WSL，Go 1.27.5、GNU C++、MinGW-w64 x64 POSIX、Python 3、binutils 和 JDK 21。Windows 构建不需要用户密码，Go 依赖随附在 vendor。SDK 和工具链不包含在包内。完整产品请按[构建说明](../docs/BUILD.md)从仓库根目录构建。以下子模块命令以 `unlock/` 为工作目录执行。
+使用 Linux 或 WSL，Go 1.27.5、GNU C++、MinGW-w64 x64 POSIX（头文件版本 12 或以上）、Python 3、binutils 和 JDK 21。Windows 构建不需要用户密码，Go 依赖随附在 vendor。SDK 和工具链不包含在包内。完整产品请按[构建说明](../docs/BUILD.md)从仓库根目录构建。以下子模块命令以 `unlock/` 为工作目录执行。
 
 ```bash
 export YAOLINK_JVM="$PWD/mobile/test/run.sh"
