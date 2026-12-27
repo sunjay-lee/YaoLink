@@ -20,7 +20,7 @@
 #powerDialog .controlBar svg { width: 22px; }
 #powerDialog .controlBar #powerClose svg { width: 26px; }
 #powerDialog .controlBar #unlockSetup {
-  margin-left:auto; width:auto; color:var(--accent); padding:0 10px; font-size:14px; gap:6px;
+  margin-left:auto; width:auto; flex:none; white-space:nowrap; color:var(--accent); padding:0 10px; font-size:14px; gap:6px;
 }
 #powerDialog .controlBar #unlockSetup svg { width:17px; height:17px; }
 #powerCard { margin: 0 0 12px; }
@@ -32,7 +32,7 @@
 #remoteLink.on { color: var(--accent); }
 #powerDialog #controlHost { flex: 1; min-width: 0; margin: 0; color: var(--sub);
   font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-#powerDialog #remoteHelp { overflow-wrap: anywhere; }
+#powerDialog #remoteHelp { overflow-wrap:anywhere; white-space:pre-line; }
 #remoteTarget { flex: none; font-weight: 600; font-size: 16px; }
 /* Keep the four keys together just below the viewport midpoint. The
    status and feedback rows use the open space on each side. They can

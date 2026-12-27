@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.yaolink.lan" android:versionCode="30215" android:versionName="3.2.0">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="cn.yaolink.lan" android:versionCode="30216" android:versionName="3.2.0">
  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="35"/>
  <uses-permission android:name="android.permission.INTERNET"/>
  <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE"/>
@@ -6,7 +6,7 @@
  <uses-permission android:name="android.permission.CAMERA"/>
  <uses-permission android:name="android.permission.HIDE_OVERLAY_WINDOWS"/>
  <uses-feature android:name="android.hardware.camera" android:required="false"/>
- <application android:label="YaoLink 3.2" android:icon="@drawable/icon" android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="false" android:theme="@android:style/Theme.Material.NoActionBar" android:enableOnBackInvokedCallback="false">
+ <application android:label="YaoLink" android:icon="@drawable/icon" android:usesCleartextTraffic="false" android:allowBackup="false" android:fullBackupContent="false" android:theme="@android:style/Theme.Material.NoActionBar" android:enableOnBackInvokedCallback="false">
   <activity android:name="cn.yaolink.lan.Main" android:exported="true" android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize" android:windowSoftInputMode="adjustResize">
    <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
   </activity>

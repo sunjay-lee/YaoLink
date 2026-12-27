@@ -116,26 +116,62 @@ with sync_playwright() as pw:
    return a.left===c.left && b.left===d.left && a.top===b.top && c.top===d.top && a.right<b.left && a.bottom<c.top}""")
   for k in ("lockPC","sleepPC","shutdownPC","wakePC"):
    assert m.is_visible("#"+k), k
-  assert m.is_enabled("#lockPC")==session
-  assert m.is_enabled("#sleepPC")==session
-  assert m.is_enabled("#shutdownPC")==shutdown
-  assert m.is_visible("#unlockSetup")==m.evaluate("mockUnlock===2")
+  needs_app = not m.evaluate("YaoNative.host()")
+  assert m.is_enabled("#lockPC")== (session or needs_app)
+  assert m.is_enabled("#sleepPC")== (session or needs_app)
+  assert m.is_enabled("#shutdownPC")== (shutdown or needs_app)
+  assert m.is_visible("#unlockSetup")==m.evaluate("mockUnlock!==0")
   assert m.evaluate("document.body.scrollWidth <= innerWidth && $('powerDialog').scrollWidth <= innerWidth")
   assert m.evaluate("getComputedStyle($('controlKeys')).display==='grid'")
 
+ def key_layout():
+  return m.evaluate("""()=>{
+   const r=$('controlKeys').getBoundingClientRect(), bar=$('powerDialog').querySelector('.controlBar').getBoundingClientRect();
+   const visible=[...$('controlKeys').children].every(b=>{
+     const q=b.getBoundingClientRect();return q.top>=bar.bottom && q.bottom<=innerHeight && q.left>=0 && q.right<=innerWidth &&
+       b.contains(document.elementFromPoint(q.left+q.width/2,q.top+q.height/2));
+   });
+   return {center:(r.top+r.bottom)/2,visible,wide:$('powerDialog').scrollWidth>innerWidth};
+  }""")
+ sizes = [(320,480),(360,640),(375,812),(390,844),(412,915),(430,932),(844,390),(640,320),(390,795)]
+
  controls("#controlsPair")
- assert "配对码" in m.inner_text("#remoteHelp")
- assert m.inner_text("#wakeTip")=="点击配对" and m.is_enabled("#wakePC")
+ assert "App 配对码" in m.inner_text("#remoteHelp") and "右上角「配对」" in m.inner_text("#remoteHelp")
+ assert m.inner_text("#unlockSetup")=="配对" and m.is_enabled("#wakePC")
+ for width,height in sizes:
+  m.set_viewport_size({"width":width,"height":height})
+  m.evaluate("$('powerDialog').scrollTop=0")
+  layout=key_layout()
+  assert layout["visible"] and not layout["wide"]
+  assert m.evaluate("""()=>{const el=$('unlockSetup'),r=el.getBoundingClientRect();
+   return r.width>=44 && r.height>=44 && r.right<=innerWidth && r.left>$('controlTitle').getBoundingClientRect().right &&
+    el.contains(document.elementFromPoint(r.left+r.width/2,r.top+r.height/2));}""")
+  if height>width: assert .53 <= layout["center"]/height <= .60
+  if width==320: shot("phone-setup-small")
  shot("phone-setup")
- m.click("#wakePC")
+ for button,action in (("lockPC","锁定"),("sleepPC","睡眠"),("shutdownPC","关机"),("wakePC","唤醒")):
+  m.click("#"+button)
+  hint=m.inner_text("#sessionNotice")
+  if button=="wakePC":
+   assert "右上角「配对」" in hint and "解锁专用码" in hint
+   shot("phone-wake-help")
+  else:
+   assert action in hint and "首页" in hint and "App 配对码" in hint
+   if button=="lockPC": shot("phone-lock-help")
+  assert not m.is_visible("#shutdownTime")
+  assert m.evaluate("!controlCalls.length && !sessionCalls.length && !powerCalls.length && !authCalls.length && !Emitted.length && !paired")
+ m.click("#unlockSetup")
  assert m.evaluate("controlCalls")==["setup"]
  m.evaluate("window.mockUnlock=0;refreshControls()")
- assert not m.is_enabled("#wakePC")
+ assert not m.is_enabled("#wakePC") and not m.is_visible("#unlockSetup")
  assert "Android 11" in m.inner_text("#wakeTip")
  m.evaluate("window.mockUnlock=3;refreshControls()")
- assert m.inner_text("#wakeTip")=="继续配对" and not m.is_visible("#unlockSetup")
+ assert m.inner_text("#unlockSetup")=="继续配对"
  m.click("#wakePC")
+ assert m.evaluate("controlCalls")==["setup"] and "继续配对" in m.inner_text("#sessionNotice")
+ m.click("#unlockSetup")
  assert m.evaluate("controlCalls")==["setup","setup"]
+ print("Unpaired controls only show matching hints. Setup and pending verification use the top right action.")
  m.evaluate("window.mockUnlock=2")
  m.click("#wakePC")
  assert m.evaluate("controlCalls")==["setup","setup"] and "已变化" in m.inner_text("#sessionNotice")
@@ -144,6 +180,7 @@ with sync_playwright() as pw:
  m.wait_for_selector("#tryAgain")
  controls("#controlsPair")
  assert "离线" in m.inner_text("#remoteLink")
+ assert m.inner_text("#unlockSetup")=="管理配对"
  shot("phone-offline")
  assert m.inner_text("#controlHost")=="客厅电脑"
  assert m.is_enabled("#wakePC")
@@ -181,6 +218,13 @@ with sync_playwright() as pw:
  assert not m.is_visible("#powerCard")
  shot("phone-home")
  controls("#controlsCard", session=True)
+ m.evaluate("window.mockUnlock=1;refreshControls()")
+ assert m.inner_text("#unlockSetup")=="配对"
+ assert m.is_enabled("#lockPC") and m.is_enabled("#sleepPC") and not m.is_enabled("#shutdownPC")
+ before=m.evaluate("controlCalls.slice()")
+ m.click("#wakePC")
+ assert m.evaluate("controlCalls")==before and "解锁专用码" in m.inner_text("#sessionNotice")
+ m.evaluate("window.mockUnlock=2;refreshControls();noticeSession('')")
  assert "远程关机" in m.inner_text("#remoteHelp")
  assert m.evaluate("powerCalls.length===0 && authCalls.length===0 && sessionCalls.length===0")
  m.click("#lockPC")
@@ -201,16 +245,7 @@ with sync_playwright() as pw:
  m.evaluate("()=>{window.power={host:'客厅电脑',phase:'',canSession:true,canShutdown:true,canSchedule:true,action:''};return poll()}")
  m.wait_for_selector("#lockPC:enabled")
  m.wait_for_selector("#shutdownPC:enabled")
- def key_layout():
-  return m.evaluate("""()=>{
-   const r=$('controlKeys').getBoundingClientRect(), bar=$('powerDialog').querySelector('.controlBar').getBoundingClientRect();
-   const visible=[...$('controlKeys').children].every(b=>{
-     const q=b.getBoundingClientRect();return q.top>=bar.bottom && q.bottom<=innerHeight && q.left>=0 && q.right<=innerWidth &&
-       b.contains(document.elementFromPoint(q.left+q.width/2,q.top+q.height/2));
-   });
-   return {center:(r.top+r.bottom)/2,visible,wide:$('powerDialog').scrollWidth>innerWidth};
-  }""")
- for width,height in [(320,480),(360,640),(375,812),(390,844),(412,915),(430,932),(844,390),(640,320),(390,795)]:
+ for width,height in sizes:
   m.set_viewport_size({"width":width,"height":height})
   m.evaluate("$('powerDialog').scrollTop=0")
   layout=key_layout()
@@ -369,6 +404,12 @@ with sync_playwright() as pw:
  assert not m.is_visible("#powerCard")
  controls("#controlsPair")
  assert m.evaluate("!paired && authCalls.length===3")
+ assert m.inner_text("#unlockSetup")=="管理配对"
+ before=m.evaluate("controlCalls.slice()")
+ m.click("#shutdownPC")
+ assert "App 配对码" in m.inner_text("#sessionNotice") and not m.is_visible("#shutdownTime")
+ m.click("#wakePC")
+ assert m.evaluate("controlCalls")==before+["boot"] and m.evaluate("authCalls.length===3")
  print("Control panel after App pairing revocation OK")
  # Recreate the full document with no saved timer and a previously paired
  # device. It should discover and cancel the PC job without any new approval.

@@ -31,7 +31,7 @@ else:
 check(tracked, "No tracked files")
 private = re.compile(
     r"(?i)(^|/)(?:sdk30|secrets?|signing|private|profiles|Outgoing|node_modules|"
-    r"password(?:\.txt)?|\.env[^/]*|cookies|login data|inbox\.txt|features\.json|"
+    r"password(?:\.txt)?|[^/]*keystore-password[^/]*|\.env[^/]*|cookies|login data|inbox\.txt|features\.json|"
     r"(?:key|local)\.properties|[^/]+\.(?:p12|jks|jceks|pfx|pkcs12|key|keystore|"
     r"pem|log|pcap(?:ng)?|har|part|dat|apk|exe|dll|aab|idsig|zip|jar|sqlite\w*|bak))(/|$)"
 )
@@ -61,14 +61,18 @@ check(read("ui/web/licenses.txt").startswith(read("LICENSE")), "Desktop license 
 for name in ["internal/desktop/bridge.go", "ui/extension/worker.js", "ui/web/admin.html", "ui/web/phone.js"]:
     check(version in read(name), "Check extension version in " + name)
 version = "3.2.0"
+check(not any(Path(p).name.casefold() == "release-cert.sha256" for p in tracked),
+      "Keep release-cert.sha256 outside the repository")
+check({"docs/WAKE.md", "scripts/verify_apk.py"} <= tracked, "Incomplete release files")
 manifest = read("android/AndroidManifest.xml")
-check(f'android:versionName="{version}"' in manifest and 'android:versionCode="30215"' in manifest
-      and 'package="cn.yaolink.lan"' in manifest, "Check the Android identity and version")
+check(f'android:versionName="{version}"' in manifest and 'android:versionCode="30216"' in manifest
+      and 'package="cn.yaolink.lan"' in manifest and 'android:label="YaoLink"' in manifest, "Check the Android identity and version")
 check(f"## {version} " in read("README.md"), "Check app version in README.md")
 check("bootNow" not in read("android/native.js") and "loginBlock" not in read("android/native.js"),
       "Keep one wake action in the Android control grid")
 for name in ["ui/web/admin.html", "ui/web/phone.html"]:
-    check("3.2" in read(name) and not re.search(r"Beta +[0-9]", read(name), re.I), "Check UI version in " + name)
+    check("YaoLink" in read(name) and not re.search(r"Beta +[0-9]|YaoLink +[0-9]", read(name), re.I),
+          "Keep the display name version-independent in " + name)
 check("3.2.0.4" in read("cmd/yaolink/winres/winres.json") and
       "3.2.0.4".encode("utf-16-le") in (root / "cmd/yaolink/rsrc_windows_amd64.syso").read_bytes(),
       "Check version in Windows resource object")

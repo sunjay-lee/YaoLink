@@ -250,7 +250,7 @@ document.body.insertAdjacentHTML("beforeend", `<dialog id="powerDialog" class="c
 <div class="controlBar">
   <button id="powerClose" class="plain" aria-label="返回">${icon("left")}</button>
   <h2 id="controlTitle">电脑控制</h2>
-  <button id="unlockSetup" class="plain" hidden>${icon("sliders")}管理配对</button>
+  <button id="unlockSetup" class="plain" hidden></button>
 </div>
 <section id="controlMain">
   <div id="controlContext">
@@ -293,7 +293,13 @@ function refreshControls() {
   if (!$("powerDialog").open) return;
   bootState = typeof YaoNative.unlockState === "function" ? YaoNative.unlockState() : 0;
   bootTarget = bootState === 2 && YaoNative.unlockTarget?.() || "";
-  $("unlockSetup").hidden = bootState !== 2;
+  const label = ["", "配对", "管理配对", "继续配对"][bootState];
+  const setup = $("unlockSetup");
+  setup.hidden = !label;
+  if (label && setup.textContent !== label) {
+    setup.innerHTML = icon(bootState === 1 ? "scan" : "sliders") + label;
+    setup.setAttribute("aria-label", label + "，用于唤醒与解锁");
+  }
   renderControls();
 }
 function renderControls() {
@@ -319,11 +325,13 @@ function renderControls() {
   text("sleepTip", sessionOK ? "" : denied);
   text("shutdownTip", shutdownOK ? "" : denied);
   text("wakeTip", otherPC ? "解锁目标不同" : missingTarget ? "请检查配对" :
-    ["需 Android 11+", "点击配对", "", "继续配对"][bootState]);
-  $("lockPC").disabled = $("sleepPC").disabled = !sessionOK || busy;
-  $("shutdownPC").disabled = !shutdownOK || busy;
+    ["需 Android 11+", host ? "未配对" : "", "", "待验证"][bootState]);
+  // A missing pairing allows a tap for guidance only. Offline and denied
+  // devices retain their pairing and must not be asked to enrol again.
+  $("lockPC").disabled = $("sleepPC").disabled = busy || (!!host && !sessionOK);
+  $("shutdownPC").disabled = busy || (!!host && !shutdownOK);
   $("wakePC").disabled = ![1, 2, 3].includes(bootState) || otherPC || missingTarget || busy;
-  $("unlockSetup").disabled = pending || wait;
+  $("unlockSetup").disabled = busy;
   $("cancelSession").hidden = !pending;
   $("timerPane").hidden = !wait;
   $("abortJob").disabled = cancelling || !live || !wait;
@@ -344,12 +352,17 @@ function renderControls() {
   if (wait) help = "";
   else if (otherPC) help = "解锁配对指向另一台电脑（" + bootTarget + "），请在「管理配对」中核对。";
   else if (missingTarget) help = "请在「管理配对」中核对解锁电脑。";
-  else if (!host) help = "锁定、睡眠和关机需先扫描电脑的 App 配对码。";
+  else if (!host) help = "锁定、睡眠和关机请在首页扫描 App 配对码。";
   else if (!live) help = bootState === 2 && !otherPC ? "电脑离线时，可在同一家庭网络内尝试唤醒。" : "请确认电脑已开机，手机与电脑在同一局域网。";
   else if (!sessionOK && !shutdownOK) help = "在电脑端「电脑控制」中按需开启「锁定与睡眠」和「远程关机」。";
   else if (legacyGrant(s)) help = "请更新电脑端以使用锁定和睡眠。";
   else if (!sessionOK || !shutdownOK)
     help = "请在电脑端「电脑控制」中开启" + (!sessionOK ? "「锁定与睡眠」" : "「远程关机」") + "。";
+  if (!busy && (bootState === 1 || bootState === 3)) {
+    const setupHint = bootState === 1 ? "唤醒前，点右上角「配对」扫描解锁专用码。"
+      : "点右上角「继续配对」完成指纹验证。";
+    help = [setupHint, help].filter(Boolean).join("\n");
+  }
   text("remoteHelp", help);
 }
 function noticeSession(message, warn = false) {
@@ -404,22 +417,37 @@ function backControl() {
   else $("powerDialog").close();
 }
 $("wakePC").onclick = () => {
-  // A change between drawing and tapping must not turn setup into a login.
+  // A change between drawing and tapping must not turn a hint into a login.
   const previous = bootState, target = bootTarget;
   refreshControls();
   if ($("wakePC").disabled || !$("powerDialog").open) return;
   if (previous !== bootState || target !== bootTarget)
     return noticeSession("配对信息已变化，请核对后再点一次。", true);
+  if (bootState === 1)
+    return noticeSession("请先点右上角「配对」，扫描电脑「开机与解锁」中的解锁专用码。");
+  if (bootState === 3)
+    return noticeSession("配对尚未完成，请点右上角「继续配对」验证指纹。");
+  if (bootState !== 2) return;
   noticeSession("");
-  if (bootState === 2) YaoNative.unlockScreen();
-  else YaoNative.unlockSetup();
+  YaoNative.unlockScreen();
 };
-$("unlockSetup").onclick = () => { noticeSession(""); YaoNative.unlockSetup(); };
+$("unlockSetup").onclick = () => {
+  refreshControls();
+  if (!$("powerDialog").open || $("unlockSetup").hidden || $("unlockSetup").disabled) return;
+  noticeSession("");
+  YaoNative.unlockSetup();
+};
 $("cancelSession").onclick = stopSession;
 $("powerClose").onclick = backControl;
 $("powerDialog").onclose = () => { dismissShutdown(); stopSession(); };
 $("powerCard").onclick = openControls;
+function needsAppPairing(action) {
+  if (YaoNative.host()) return false;
+  noticeSession("使用" + action + "前，请返回首页扫描电脑「连接设备」中的 App 配对码。");
+  return true;
+}
 $("shutdownPC").onclick = () => {
+  if (needsAppPairing("关机")) return;
   if (!connectedPC || !powerState || currentSession || $("shutdownPC").disabled) return;
   noticeSession("");
   const ip = YaoNative.host();
@@ -440,8 +468,10 @@ $("shutdownTime").onclick = e => {
 };
 async function requestSession(action, delay = 0) {
   const shutdown = action === "shutdown";
-  if (!connectedPC || currentSession || (shutdown ? !powerState || shutdownGuard : desktopPower?.canSession !== true)) return;
+  if (!shutdown && needsAppPairing(action === "lock" ? "锁定" : "睡眠")) return;
+  if (!connectedPC || !key || currentSession || (shutdown ? !powerState || shutdownGuard : desktopPower?.canSession !== true)) return;
   const ip = YaoNative.host(), pc = desktopPower?.host;
+  if (!ip) return;
   if (shutdown) {
     if (!$("shutdownTime").open || selectedHost !== ((pc ? pc + " · " : "") + ip)
         || $("shutdownPC").disabled || (delay === 30 && desktopPower.canSchedule !== true)) return;

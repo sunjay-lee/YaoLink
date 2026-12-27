@@ -9,8 +9,9 @@
 ```sh
 python3 scripts/preflight.py
 bash scripts/build-full.sh --windows-only
-# 或一次构建两端，需预先给出 ANDROID_HOME、ZXING、KEYSTORE 和 KS_PASS
+# 或一次构建两端，先按下文「Android」准备 SDK、依赖和本机签名环境
 bash scripts/build-full.sh
+# 发布打包还需要 YAOLINK_RELEASE_CERT_FILE 指向本机独立保存的证书指纹
 python3 scripts/package_release.py dist/YaoLink.exe dist/YaoLink.apk dist/release
 ```
 
@@ -35,7 +36,7 @@ mkdir -p dist
 GOOS=windows GOARCH=amd64 CGO_ENABLED=0 GOPROXY=off go build -buildvcs=false -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe ./cmd/yaolink
 ```
 
-[winres.json](../cmd/yaolink/winres/winres.json) 是图标和版本资源配置。更新版本后在 `cmd/yaolink` 目录使用 go-winres v0.3.3 执行 `go-winres make --arch amd64`，提交生成的 `rsrc_windows_amd64.syso`。修改扩展或网页资源清单时同步更新 [ui/embed.go](../ui/embed.go) 和 [ui/embed_test.go](../ui/embed_test.go)。依赖升级时核对 `go.mod` 和 `go.sum`，运行 `go mod tidy` 和 `go mod vendor`，更新第三方许可。
+[winres.json](../cmd/yaolink/winres/winres.json) 是图标和版本资源配置。更新版本后在 `cmd/yaolink` 目录使用 go-winres v0.3.3 执行 `go-winres make --arch amd64`，提交生成的 `rsrc_windows_amd64.syso`。修改扩展或网页资源清单时同步更新 [ui/embed.go](../ui/embed.go) 和 [ui/embed_test.go](../ui/embed_test.go)。依赖升级时核对 `go.mod` 和 `go.sum`，联网或备齐缓存后在两个模块内分别执行 `go mod tidy`，在仓库根目录执行 `go work vendor`，再执行 `(cd unlock/win && GOWORK=off go mod vendor)`。独立构建登录组件时会关闭工作区。同步复核第三方许可和两份锁定的依赖。
 
 ## Android
 
@@ -46,16 +47,77 @@ mkdir -p "$HOME/.cache/yaolink" "$HOME/.keys"
 export ZXING="$HOME/.cache/yaolink/core-3.5.3.jar"
 curl -fL https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$ZXING"
 echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING" | sha256sum -c -
-export KEYSTORE="$HOME/.keys/yaolink.p12"
-# 第一次自签时使用，之后保留同一份密钥。
-test -f "$KEYSTORE" || keytool -genkeypair -storetype PKCS12 -keystore "$KEYSTORE" -alias yaolink -keyalg RSA -keysize 3072 -validity 11000
-read -rsp 'Keystore password: ' KS_PASS
-export KS_PASS
-bash android/build.sh
-unset KS_PASS
+mkdir -p dist
+export APK_OUT="$PWD/dist/YaoLink.apk"
 ```
 
-产物默认写入 android/YaoLink.apk。发布前应将正式签名密钥放到你控制的密钥管理或离线备份中，并保留恢复流程。完整 App 保留 3.1.5 的应用 ID `cn.yaolink.lan`，版本号 30215。旧 Beta 使用 `cn.yaolink.unlock.preview2`，两种 ID 不共享应用数据或密钥。迁移见[安装说明](../START.txt)。维护签名库及口令时必须单独保管并验证恢复流程。独立分发的分支请使用自己管理的签名和包名。更换签名无法直接覆盖同包名安装，卸载后需重新配对。也可用不同应用 ID 并行安装，注意清单中 Activity 类名与 Java 包的关系。
+### 首次签名和备份
+
+安装官方 APK 无需签名工具。下面的 Windows 本机签名工具仅供维护者使用，不随 Release 分发。它在 `%LOCALAPPDATA%\YaoLink\Signing` 创建以下文件。仅在首次建立签名身份时生成一次。口令交互输入，工具不保存。
+
+| 文件 | 用途 |
+| --- | --- |
+| `YaoLink-release.p12` | PKCS12 密钥库，唯一的私钥条目别名为 `yaolink`。请另存一份加密的离线备份，口令单独保存在密码管理器中。 |
+| `release-cert.sha256` | 首次生成的签名证书 SHA-256。与可信备份一起保留，校验时使用这一独立记录。指纹不能代替私钥。 |
+| `last-release.txt` | 记录工具最近签名的版本号和输入摘要，防止签入旧版本或复用同一版本号的其他内容。 |
+
+三个文件都保存在仓库外。每次签名后备份整个 Signing 目录。更换电脑时恢复原目录，核对备份中的指纹。请勿根据待安装的 APK 生成或覆盖预期指纹。若密钥库或口令丢失，先找回备份，再发布更新。
+
+### 将待签名 APK 带到自己的电脑
+
+在上面的环境中运行 `bash android/build.sh --unsigned` 可生成已对齐的 `dist/YaoLink-unsigned.apk` 和 SHA-256 摘要，无需提供任何签名凭据。它不能直接安装。核对源码和摘要后，只在受控的本机签名。手机显示名始终为 YaoLink。系统识别升级时使用包名、签名和版本号，文件名可固定为 `YaoLink.apk`。切勿把未签名输入或带临时签名的测试包作为正式附件。
+
+### 使用既有发布密钥
+
+在 WSL 中将 `SIGNING_DIR` 替换为当前 Windows 用户实际的本地目录。只验证或打包已签名的 APK 时，只需要指定指纹文件和 SDK 工具，无须将密钥库复制到 WSL。
+
+```bash
+# WSL 示例。Windows 用户目录名不一定与 WSL 登录名相同
+SIGNING_DIR="/mnt/c/Users/你的Windows用户名/AppData/Local/YaoLink/Signing"
+# 原生 Linux 构建机可改用已恢复备份的目录，例如 SIGNING_DIR="$HOME/.keys"
+export YAOLINK_RELEASE_CERT_FILE="$SIGNING_DIR/release-cert.sha256"
+export KEYSTORE="$SIGNING_DIR/YaoLink-release.p12"
+```
+
+只在信任的构建机和已审查的代码上签名。下面的子 Shell 退出后丢弃临时口令变量。缺少密钥库或指纹文件时先恢复备份。
+
+```bash
+(
+  set -eu
+  test -r "$KEYSTORE" || { echo "请先从离线备份恢复签名库" >&2; exit 1; }
+  test -r "$YAOLINK_RELEASE_CERT_FILE" || { echo "请先恢复本机证书指纹" >&2; exit 1; }
+  read -rsp 'Keystore password: ' KS_PASS
+  echo
+  export KS_PASS
+  bash android/build.sh
+  unset KS_PASS
+  python3 scripts/verify_apk.py "$APK_OUT"
+)
+```
+
+构建完整包时可将上面的 `bash android/build.sh` 换为 `bash scripts/build-full.sh`。两种方式这里都输出到 `dist/YaoLink.apk`。先检查子 Shell 返回值和验证结果，再运行发布工具，避免复用上次的产物。
+
+[签名校验](../scripts/verify_apk.py)使用 SDK 的 apksigner、aapt 和 zipalign。预期证书指纹只从 `YAOLINK_RELEASE_CERT_FILE` 指向的本机文件读取，格式为一行 64 位十六进制 ASCII 字符，无冒号。它校验签名有效且只有一个签名者，签名证书 SHA-256 与本机指纹一致，应用 ID、versionCode、versionName 与源码清单一致，并检查 APK 对齐。正式打包会自动复查。APK 文件哈希用于检查文件内容，不能充当签名证书指纹。
+
+本次直装版为 `cn.yaolink.lan`、versionCode `30216`。后续同一应用保留原证书和私钥，逐版递增 versionCode。换签及 Beta 并存迁移见[安装说明](../START.txt)。发布前用一台保留上一正式版的测试机验证覆盖升级、普通配对和解锁授权。电脑端的凭据、手机配对密钥和发布签名彼此独立。
+
+### 独立分发的分支
+
+独立分支应确定自己的包名、Activity 类名和版本，同步更新清单及检查脚本。首次创建独立发行身份时，可在仓库外用 JDK 的 keytool 交互式生成密钥库。已有发行身份的后续版本请直接恢复原库，跳过本步骤。
+
+```bash
+(
+  set -euo pipefail
+  umask 077
+  dir="$HOME/.keys/yaolink-independent"
+  mkdir -p "$HOME/.keys"
+  mkdir "$dir"
+  keytool -genkeypair -storetype PKCS12 -keystore "$dir/YaoLink-release.p12" -alias yaolink -keyalg RSA -keysize 4096 -validity 14610
+  keytool -exportcert -keystore "$dir/YaoLink-release.p12" -alias yaolink | sha256sum | cut -d' ' -f1 > "$dir/release-cert.sha256"
+)
+```
+
+将自己的公开证书指纹写入独立分支的 SECURITY.md，并独立备份密钥库与口令。正式打包时，签名证书、本机指纹与安全说明须一致。请勿将密钥库或口令上传到 Git、PR 或测试任务。详见 Android [应用签名](https://developer.android.com/studio/publish/app-signing)与[版本管理](https://developer.android.com/studio/publish/versioning)。
 
 ## 回归
 
@@ -72,13 +134,13 @@ python tests/ui/desktop.py
 python tests/ui/paired_ui.py
 bash tests/android/qr_batch.sh
 # 传入打包好的 APK，使用模拟 Android 桥测试界面
-python tests/ui/app_ui.py android/YaoLink.apk
-python tests/ui/refresh_ui.py android/YaoLink.apk
-python tests/ui/batch_ui.py android/YaoLink.apk
-python tests/ui/quiet_ui.py android/YaoLink.apk
-python tests/ui/swipe_ui.py android/YaoLink.apk
-python tests/ui/long_ui.py android/YaoLink.apk
-python tests/ui/queue_ui.py android/YaoLink.apk
+python tests/ui/app_ui.py dist/YaoLink.apk
+python tests/ui/refresh_ui.py dist/YaoLink.apk
+python tests/ui/batch_ui.py dist/YaoLink.apk
+python tests/ui/quiet_ui.py dist/YaoLink.apk
+python tests/ui/swipe_ui.py dist/YaoLink.apk
+python tests/ui/long_ui.py dist/YaoLink.apk
+python tests/ui/queue_ui.py dist/YaoLink.apk
 # 生成没有音轨的纯色测试片。以下用例禁止向真实账号发请求，后三项在 Linux 串行占用 39825 和 39826。
 ffmpeg -v error -f lavfi -i color=c=gray:s=160x90:r=4:d=100 -an -c:v libvpx /tmp/yaolink-test.webm
 python tests/ui/routes_probe.py /tmp/yaolink-test.webm
@@ -97,19 +159,19 @@ YAOLINK_INTEROP=1 go test -race -buildvcs=false -count=1 ./...
 
 GitHub Actions 工作流见 [verify.yml](../.github/workflows/verify.yml)。推送到 main、创建 v 开头的标签、发起 PR 或手动运行会触发校验。工作流只申请仓库内容读取权限，固定第三方 Action 提交版本。它运行 Git 文件检查、Go 静态分析和竞态检测、浏览器扩展脚本与二维码测试，并交叉编译 Windows 程序和编译验证 Android 客户端。
 
-CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务结束时删除，均不作为发布附件。Windows CI 构建输出保留 7 天。发布的正式 APK 在受控环境单独签名。不要向 PR 作业传递正式凭据。浏览器交互测试需按上文在本地另跑。
+CI 使用一次性证书验证打包检查能接受指定证书并拒绝不符的证书及版本。CI 的 Android 签名只用于该次验证，签名库与测试 APK 在任务结束时删除，均不作为发布附件。Windows CI 构建输出保留 7 天。发布的正式 APK 在受控环境单独签名。不要向 PR 作业传递正式凭据。浏览器交互测试需按上文在本地另跑。
 
 ## 维护者发布流程
 
 1. 从干净检出构建，在本机暂存所有计划修改后运行 `python3 scripts/preflight.py`。检查 `git status --short --ignored` 和 `git diff --cached --stat`。不要把个人测试报告、真实请求日志或签名文件放入仓库。新增资源须同时修改嵌入清单和测试，先检查 `go list -f '{{.EmbedFiles}}' ./ui`。
 2. 维护者使用自己控制的签名存储。主签名库、离线加密备份和口令分开保管。轮换计算机或发布人员前，用隔离的备份恢复副本签署一次测试构建，核对签名指纹后销毁测试副本。密钥丢失后不要直接用另一密钥发布同包名覆盖包。
-3. 完成构建和测试后，使用 `python3 scripts/package_release.py dist/YaoLink.exe dist/YaoLink.apk dist/release` 生成包含 EXE、APK、扩展、许可和校验表的合并包与独立 APK。该脚本只复制明确列出的附件。不要把开发目录或 dist 整体公开。
+3. 完成构建和测试后，确认当前终端的 `YAOLINK_RELEASE_CERT_FILE` 指向可信的本机指纹，使用 `python3 scripts/package_release.py dist/YaoLink.exe dist/YaoLink.apk dist/release` 生成完整 ZIP、独立 APK 和外部校验清单 `SHA256SUMS.txt`。ZIP 内另含解压后各文件的校验清单。脚本会核对 SECURITY.md 的「签名证书 SHA-256」代码块与独立保存的本机指纹，只复制明确列出的附件。不要把开发目录或 dist 整体公开。
 4. 按版本名在同一提交创建标签。发布后核对标签、提交 ID、下载文件名、文件大小及 SHA-256，并从 Release 重新核对签名。不要用测试签名的 APK 覆盖已有正式附件。
 
 ## 发布清单
 
 1. 确认根目录 LICENSE、ui/extension/LICENSE、ui/web/licenses.txt 头部同步，核对第三方声明与 PRIVACY.md。项目采用 MITNC-1.0，标为源码可用。
-2. 更新 AndroidManifest 的 versionCode、versionName、扩展 manifest、worker、管理界面与版本检查、winres 及文档。查找旧版号，保留历史记录。
+2. 递增 AndroidManifest 的 versionCode，更新 versionName。按实际改动更新扩展 manifest、worker、管理界面与版本检查、winres 及文档。查找旧版号，保留历史记录。
 3. 用独立配置验证升级、回退、重新配对、拔线、换 IP 和撤销。按 COMPATIBILITY.md 走完 Windows 与 Android 实机验收。
 4. 用 Android Build Tools 的 apksigner verify --verbose --print-certs 检查签名和证书。Windows 公开发行前准备 Authenticode 签名。生成 SHA-256 摘要。
 5. 发布源码仅包含代码、测试、文档、第三方许可证和必要资源，排除本地密钥、设备数据、抓包和测试输出。对外提供界面预览时只使用演示数据。
@@ -120,13 +182,13 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
 在工程根目录执行。需要 Python、Playwright 和 Chromium，以及按上文构建的 APK。若使用外部 Chromium，可设 CHROMIUM 为其绝对路径。脚本使用离线演示数据和临时浏览器环境，按选择器操作当前发布页面。请勿以真实配对二维码、下载凭据或个人播放记录替换样例。
 
     export YAOLINK_PREVIEW="$(mktemp -d)"
-    python tests/ui/app_ui.py android/YaoLink.apk
-    python tests/ui/refresh_ui.py android/YaoLink.apk
-    python tests/ui/batch_ui.py android/YaoLink.apk
-    python tests/ui/quiet_ui.py android/YaoLink.apk
-    python tests/ui/swipe_ui.py android/YaoLink.apk
-    python tests/ui/readme_ui.py android/YaoLink.apk
-    python tests/ui/queue_ui.py android/YaoLink.apk
+    python tests/ui/app_ui.py dist/YaoLink.apk
+    python tests/ui/refresh_ui.py dist/YaoLink.apk
+    python tests/ui/batch_ui.py dist/YaoLink.apk
+    python tests/ui/quiet_ui.py dist/YaoLink.apk
+    python tests/ui/swipe_ui.py dist/YaoLink.apk
+    python tests/ui/readme_ui.py dist/YaoLink.apk
+    python tests/ui/queue_ui.py dist/YaoLink.apk
     python tests/ui/readme_art.py
 
 最后一步从暂存目录选取界面截图，并用网页排版生成封面。它只更新 docs/images 中列出的演示图和封面。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。

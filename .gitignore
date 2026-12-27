@@ -36,6 +36,7 @@ inbox.txt
 /Outgoing/
 password
 password.txt
+*keystore-password*
 *.pfx
 *.pkcs12
 *.jceks

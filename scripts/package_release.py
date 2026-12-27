@@ -3,7 +3,10 @@ from pathlib import Path
 from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 import argparse
 import hashlib
+from io import BytesIO
+import re
 import struct
+from verify_apk import verify_apk
 
 root = Path(__file__).resolve().parents[1]
 cli = argparse.ArgumentParser()
@@ -32,10 +35,21 @@ if "3.2.0.4".encode("utf-16le") not in exe or any(v not in exe for v in extensio
 for n in ["YaoLinkService.exe", "YaoLinkProvider.dll", "ProviderSmoke.exe"]:
     if exe.count((root / "unlock/win/manager/assets" / n).read_bytes()) != 1:
         cli.error("Missing or stale optional payload " + n)
-with ZipFile(args.apk) as apk:
-    manifest = apk.read("AndroidManifest.xml")
-    if any((s + "\0").encode("utf-16-le") not in manifest for s in (version, "cn.yaolink.lan")):
-        cli.error("Stale APK manifest")
+security = (root / "SECURITY.md").read_bytes()
+pins = re.findall(
+    r"^\*\*签名证书 SHA-256\*\*\s+```text\n([a-f0-9]{64})\n```$",
+    security.decode("utf-8").replace("\r\n", "\n"), re.MULTILINE,
+)
+if len(pins) != 1:
+    cli.error("Expected one published certificate fingerprint in SECURITY.md")
+apk_data = args.apk.read_bytes()
+try:
+    print(verify_apk(apk_data, published_cert=pins[0]))
+except (OSError, ValueError) as error:
+    cli.error(str(error))
+with ZipFile(BytesIO(apk_data)) as apk:
+    if len(apk.namelist()) != len(set(apk.namelist())):
+        cli.error("Duplicate APK entries")
     if apk.testzip() or apk.read("assets/LICENSE") != license_data or "classes.dex" not in apk.namelist():
         cli.error("Invalid Android package")
     for f in ["phone.js", "link.js", "icons.js", "ui.css", "logo.svg", "phone.html", "native.js", "controls.css", "ZXing-LICENSE.txt"]:
@@ -55,12 +69,15 @@ def archive(name, files):
             info.external_attr = (0o100755 if filename.endswith(".exe") else 0o100644) << 16
             z.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=8)
 
-(out / (base + ".apk")).write_bytes(args.apk.read_bytes())
-windows = {"YaoLink.exe": exe, base + ".apk": args.apk.read_bytes(), **extension}
+(out / "YaoLink.apk").write_bytes(apk_data)
+windows = {"YaoLink.exe": exe, "YaoLink.apk": apk_data, **extension}
 for n in ["LICENSE", "PRIVACY.md", "SECURITY.md", "THIRD_PARTY.md",
-          "docs/USAGE.md", "docs/TEST-3.2.0.md", "ui/web/licenses.txt",
+          "docs/USAGE.md", "docs/WAKE.md", "docs/TEST-3.2.0.md", "ui/web/licenses.txt",
           "unlock/RECOVER.cmd", "START.txt"]:
-    windows[Path(n).name] = (root/n).read_bytes()
+    data = security if n == "SECURITY.md" else (root/n).read_bytes()
+    if n.startswith("docs/"):
+        data = data.replace(b"](../SECURITY.md)", b"](SECURITY.md)")
+    windows[Path(n).name] = data
 for f in (root / "unlock/NOTICES").glob("*.txt"):
     windows["NOTICES/" + f.name] = f.read_bytes()
 windows["NOTICES/Unlock-LICENSE.txt"] = (root/"unlock/LICENSE").read_bytes()
@@ -68,5 +85,9 @@ windows["SHA256SUMS.txt"] = "".join(
     f"{hashlib.sha256(b).hexdigest()}  {k}\n" for k,b in sorted(windows.items())
 ).encode("ascii")
 archive(base + ".zip", {"YaoLink/"+k: v for k,v in windows.items()})
-for f in sorted(out.iterdir()):
-    print(hashlib.sha256(f.read_bytes()).hexdigest(), f.name)
+checksums = "".join(
+    f"{hashlib.sha256(f.read_bytes()).hexdigest()}  {f.name}\n"
+    for f in (out / (base + ".zip"), out / "YaoLink.apk")
+)
+(out / "SHA256SUMS.txt").write_bytes(checksums.encode("ascii"))
+print(checksums, end="")

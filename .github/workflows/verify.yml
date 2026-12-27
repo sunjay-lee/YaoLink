@@ -79,6 +79,9 @@ jobs:
           bash unlock/mobile/test/quick.sh
           bash android/build.sh
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK_OUT"
+          ci_cert="$(keytool -exportcert -keystore "$KEYSTORE" -storepass:env KS_PASS -alias ci | sha256sum | cut -d' ' -f1)"
+          unset KS_PASS
+          python3 tests/android/check_release.py "$APK_OUT" "$ci_cert"
       - name: Save unfinalized Windows build
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 cd "$(dirname "$0")"
-: "${ANDROID_HOME:?Use Android SDK with platform 35 and Build Tools 35.0.0}" "${KEYSTORE:?Path of the PKCS12 signing key}" "${KS_PASS:?Set signing password}" "${ZXING:?Path to ZXing core 3.5.3 JAR}"
+: "${ANDROID_HOME:?Use Android SDK with platform 35 and Build Tools 35.0.0}" "${ZXING:?Path to ZXing core 3.5.3 JAR}"
+if [[ $# -eq 0 ]]; then
+  : "${KEYSTORE:?Path of the PKCS12 signing key}" "${KS_PASS:?Set signing password}"
+elif [[ $# -ne 1 || $1 != --unsigned ]]; then
+  echo "Usage: bash android/build.sh [--unsigned]" >&2
+  exit 2
+fi
 tools="${BUILD_TOOLS:-$ANDROID_HOME/build-tools/35.0.0}"
 platform="${ANDROID_JAR:-$ANDROID_HOME/platforms/android-35/android.jar}"
 out="$(mktemp -d)"
@@ -18,6 +24,13 @@ java -m jdk.jartool/sun.tools.jar.Main cf "$out/classes.jar" -C "$out/classes" .
 "$tools/d8" --min-api 29 --lib "$platform" --output "$out/dex" "$out/classes.jar" "$ZXING"
 (cd "$out/dex" && zip -q -X -0 ../unsigned.apk classes.dex)
 "$tools/zipalign" -f 4 "$out/unsigned.apk" "$out/aligned.apk"
+if [[ ${1:-} == --unsigned ]]; then
+  "$tools/zipalign" -c 4 "$out/aligned.apk"
+  mkdir -p ../dist
+  cp "$out/aligned.apk" ../dist/YaoLink-unsigned.apk
+  sha256sum ../dist/YaoLink-unsigned.apk
+  exit 0
+fi
 "$tools/apksigner" sign --ks "$KEYSTORE" --ks-pass env:KS_PASS --v4-signing-enabled false --out "${APK_OUT:-YaoLink.apk}" "$out/aligned.apk"
 "$tools/zipalign" -c 4 "${APK_OUT:-YaoLink.apk}"
 "$tools/apksigner" verify --verbose --print-certs "${APK_OUT:-YaoLink.apk}"
