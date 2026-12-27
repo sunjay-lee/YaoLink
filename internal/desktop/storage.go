@@ -132,7 +132,7 @@ func (h *hub) storage(w http.ResponseWriter, r *http.Request) {
 		h.Lock()
 		if h.powerBusy() || h.Stopping {
 			h.Unlock()
-			bad(w, 409, "电脑正准备关机或退出")
+			bad(w, 409, "电脑正在处理电源请求或退出")
 			return
 		}
 		h.Streams++
@@ -269,7 +269,7 @@ func (h *hub) download(w http.ResponseWriter, r *http.Request, ip string, lan *n
 	}
 	if h.powerBusy() {
 		h.Unlock()
-		bad(w, 409, "关机期间暂停下载")
+		bad(w, 409, "正在处理电源请求，请稍后再下载")
 		return
 	}
 	if h.Stopping {

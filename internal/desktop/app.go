@@ -33,7 +33,7 @@ func (h *hub) stopLocked(restart bool) error {
 	if h.Exchange.active != 0 || h.Streams != 0 || h.recentlyReceiving() {
 		return errors.New("有文件正在传输。请先完成或暂停传输，等 15 秒后再试。")
 	}
-	h.cancelPowerLocked("程序退出，关机取消")
+	h.cancelPowerLocked("程序退出，电源请求已取消")
 	h.Stopping = true
 	h.Restart = restart
 	select {

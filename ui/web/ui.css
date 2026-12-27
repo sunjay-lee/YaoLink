@@ -2176,7 +2176,7 @@ footer a {
     position: static;
   }
   .rail {
-    grid-template-columns: repeat(4, 1fr);
+    grid-template-columns: repeat(5, 1fr);
     margin-bottom: 24px;
   }
   .rail button {
@@ -2522,27 +2522,9 @@ footer a {
   align-items: center;
   gap: 7px;
   min-height: 32px;
-  font-size: 13px;
-  color: #ffbd9b;
   cursor: pointer;
 }
-.allowPower input {
-  width: 16px;
-  height: 16px;
-  margin: 0;
-  accent-color: #ffc496;
-}
-#powerTip {
-  color: var(--sub);
-  font-size: 13px;
-  margin-bottom: 0;
-}
-#cancelShutdown {
-  width: 100%;
-  margin-top: 12px;
-  background: var(--accent);
-  color: var(--ink);
-}
+.allowPower input { margin:0; }
 #powerCard {
   margin-top: 12px;
   gap: 10px;
@@ -3299,4 +3281,88 @@ footer a {
   .swipeItem .deleteOne {
     transition: none;
   }
+}
+
+/* One grant per phone and action. Login pairing has a separate trust record. */
+.desktop .controlPanel { margin-bottom: 18px; }
+.controlPanel h2 { padding-bottom: 3px; }
+.controlDevice {
+  display:grid;
+  align-items:center;
+  grid-template-columns:auto minmax(0,1fr) auto;
+  gap:14px;
+  padding-top:18px;
+  margin-top:18px;
+  border-top:1px solid var(--edge);
+}
+.controlDevice > i {
+  justify-content:center;
+  width:42px;
+  height:44px;
+  border-radius:13px;
+  background:#2b392c;
+  color:var(--accent);
+}
+.controlDevice > i svg { width:22px; height:22px; }
+.controlDevice > div, .controlDevice > label { overflow-wrap:anywhere; }
+.controlDevice small {
+  display:block;
+  margin-top:4px;
+  font-size:13px;
+  font-weight:400;
+  line-height:1.5;
+}
+.controlActions, .controlGrants, .controlEmpty, .ctrlCountdown, #wireChoice {
+  display:flex;
+  align-items:center;
+  flex-wrap:wrap;
+  gap:10px;
+}
+.controlGrants { gap:6px 24px; }
+.controlDevice .allowPower { margin:0; font-size:15px; color:var(--text); gap:9px; }
+.controlDevice .allowPower input { width:18px; height:18px; accent-color:var(--accent); }
+.controlPanel button.secondary { width:auto; }
+.controlPanel button { min-height:40px; font-size:14px; min-width:106px; }
+.controlPanel button[data-task="uninstall"] { color:#ffbf9c; }
+.controlPanel :disabled { cursor:not-allowed; }
+.controlPanel :focus-visible { outline:2px solid var(--accent); outline-offset:4px; }
+.controlEmpty, .ctrlCountdown, #wireChoice {
+  justify-content:space-between;
+  margin-top:16px;
+  font-size:14px;
+  color:var(--sub);
+}
+.ctrlCountdown { color:#ffbf9c; border-top:1px solid var(--edge); padding-top:14px; }
+#wireChoice { margin-left:56px; }
+#loginNic { max-width:100%; flex:1; min-width:0; }
+#loginError { color:#ffbf9c; overflow-wrap:anywhere; margin:12px 0 0; }
+.controlDevice label[for="allowLogin"] { cursor:pointer; }
+#allowLogin {
+  appearance:none; width:46px; height:26px; margin:0;
+  border:1px solid #798c80; border-radius:20px;
+  background:var(--surface); padding:3px;
+}
+#allowLogin::before {
+  content:""; display:block; width:18px; height:18px;
+  border-radius:50%; background:var(--sub);
+}
+#allowLogin:checked { background:var(--accent); border-color:var(--accent); }
+#allowLogin:checked::before { transform:translateX(20px); background:var(--ink); }
+#allowLogin:disabled { opacity:.55; }
+@media(max-width:740px){
+  .controlDevice { gap:10px; }
+  .controlDevice:has(.controlGrants), .controlDevice:has(.controlActions button:not([hidden]) ~ button:not([hidden])) {
+    grid-template-columns:auto minmax(0,1fr);
+  }
+  .controlDevice .controlGrants, .controlActions:has(button:not([hidden]) ~ button:not([hidden])) { grid-column:1/-1; }
+  #wireChoice { margin-left:0; }
+}
+@media(max-width:423px){
+  .desktop .rail button { font-size:12px;letter-spacing:-.4px; }
+  .controlPanel button { min-width:0; padding:0 12px; }
+  .controlDevice > i { width:32px;height:36px;border-radius:10px; }
+  .controlDevice > i svg { width:19px;height:19px; }
+  .controlGrants { gap:6px 14px; }
+  .controlDevice .allowPower { font-size:14px; }
+  #wireChoice { flex-direction:column;align-items:stretch; }
 }

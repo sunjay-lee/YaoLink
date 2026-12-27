@@ -141,6 +141,10 @@ func (h *hub) appHandler(n *network) http.Handler {
 			out(w, true)
 			return
 		}
+		if path == "/power/display" {
+			h.displayRequest(w, r, id)
+			return
+		}
 		if strings.HasPrefix(path, "/power/") {
 			h.powerRequest(w, r, id)
 			return
@@ -191,7 +195,7 @@ func (h *hub) forget(id string) error {
 		}
 	}
 	if id == h.Power.Owner {
-		h.cancelPowerLocked("手机已移除，关机取消")
+		h.cancelPowerLocked("手机已移除，电源请求已取消")
 	}
 	if k, _ := h.byID(id); k != "" {
 		h.revoke(k)
@@ -259,7 +263,7 @@ func (h *hub) watchHome() {
 		if h.Home.Auto {
 			ip := h.matchNetwork(networks())
 			if h.Current.IP != "" && h.Current.IP != ip {
-				h.startLAN("")
+				h.rebindLAN("", true)
 			}
 			if ip == "" {
 				h.NetNote = "等待已信任的家庭网卡和网关，或手动选择新网卡"
@@ -270,7 +274,7 @@ func (h *hub) watchHome() {
 						h.NetNote = "网卡配置无法写入"
 					}
 				}
-				if e := h.startLAN(ip); e != nil {
+				if e := h.rebindLAN(ip, true); e != nil {
 					h.NetNote = e.Error()
 				} else if h.AtLogin && h.Home.OpenBili {
 					h.AtLogin = false

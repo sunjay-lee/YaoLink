@@ -55,3 +55,9 @@ Thumbs.db
 /yaolink
 /cmd/yaolink/yaolink
 *.test
+
+# Optional Windows service and provider build products
+*.dll
+/unlock/out/
+/unlock/win/manager/assets/
+/unlock/win/cmd/setup/resources_windows_amd64.syso

@@ -20,13 +20,20 @@ def check(test, message):
         raise SystemExit(message)
 
 
-tracked = set(cmd("git", "ls-files", "-z").split("\0")) - {""}
+# A clean extracted source archive has no .git directory.
+if (root / ".git").exists():
+    tracked = set(cmd("git", "ls-files", "-z").split("\0")) - {""}
+else:
+    tracked = {p.relative_to(root).as_posix() for p in root.rglob("*") if p.is_file()
+               and not p.relative_to(root).as_posix().startswith(
+                   ("dist/", "unlock/out/", "unlock/provider/build/", "unlock/win/manager/assets/"))
+               and p.name != "resources_windows_amd64.syso" and "__pycache__" not in p.parts}
 check(tracked, "No tracked files")
 private = re.compile(
     r"(?i)(^|/)(?:sdk30|secrets?|signing|private|profiles|Outgoing|node_modules|"
     r"password(?:\.txt)?|\.env[^/]*|cookies|login data|inbox\.txt|features\.json|"
     r"(?:key|local)\.properties|[^/]+\.(?:p12|jks|jceks|pfx|pkcs12|key|keystore|"
-    r"pem|log|pcap(?:ng)?|har|part|dat|apk|exe|aab|idsig|zip|jar|sqlite\w*|bak))(/|$)"
+    r"pem|log|pcap(?:ng)?|har|part|dat|apk|exe|dll|aab|idsig|zip|jar|sqlite\w*|bak))(/|$)"
 )
 for name in sorted(tracked):
     p = root / name
@@ -51,11 +58,22 @@ check(assets == {p for p in tracked if p.startswith(("ui/web/", "ui/extension/")
 version = json.loads(read("ui/extension/manifest.json"))["version"]
 check(read("LICENSE") == read("ui/extension/LICENSE"), "Extension license differs")
 check(read("ui/web/licenses.txt").startswith(read("LICENSE")), "Desktop license differs")
-for name in ["internal/desktop/bridge.go", "ui/extension/worker.js", "ui/web/phone.html", "ui/web/admin.html",
-             "android/AndroidManifest.xml", "cmd/yaolink/winres/winres.json", "README.md"]:
-    check(version in read(name), "Check version in " + name)
-check((version + ".0").encode("utf-16-le") in (root / "cmd/yaolink/rsrc_windows_amd64.syso").read_bytes(),
+for name in ["internal/desktop/bridge.go", "ui/extension/worker.js", "ui/web/admin.html", "ui/web/phone.js"]:
+    check(version in read(name), "Check extension version in " + name)
+version = "3.2.0"
+manifest = read("android/AndroidManifest.xml")
+check(f'android:versionName="{version}"' in manifest and 'android:versionCode="30215"' in manifest
+      and 'package="cn.yaolink.lan"' in manifest, "Check the Android identity and version")
+check(f"## {version} " in read("README.md"), "Check app version in README.md")
+check("bootNow" not in read("android/native.js") and "loginBlock" not in read("android/native.js"),
+      "Keep one wake action in the Android control grid")
+for name in ["ui/web/admin.html", "ui/web/phone.html"]:
+    check("3.2" in read(name) and not re.search(r"Beta +[0-9]", read(name), re.I), "Check UI version in " + name)
+check("3.2.0.4" in read("cmd/yaolink/winres/winres.json") and
+      "3.2.0.4".encode("utf-16-le") in (root / "cmd/yaolink/rsrc_windows_amd64.syso").read_bytes(),
       "Check version in Windows resource object")
+check({"go.work", "unlock/win/manager/bundled_windows.go", "unlock/mobile/src/Main.java",
+       "android/src/ComputerControls.java", "scripts/build-full.sh"} <= tracked, "Incomplete checkout")
 check(len(set(p.casefold() for p in tracked)) == len(tracked), "Case-insensitive path collision")
 for name in [x for x in tracked if x.endswith(".md") and not x.startswith("vendor/")]:
     for href in re.findall(r"\]\(([^)]+)\)", read(name)):

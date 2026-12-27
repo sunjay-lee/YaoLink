@@ -76,7 +76,7 @@ function appBack() {
     return;
   }
   if ($("powerDialog").open) {
-    $("powerDialog").close();
+    backControl();
     return;
   }
   if ($("side").open) $("side").close();
@@ -117,6 +117,10 @@ function scanError(s, pairingFailed = true) {
 function appRevoked() {
   clearTimeout(retryTimer);
   YaoNative.forget();
+  ++powerEpoch;
+  dismissShutdown();
+  syncPower(null, false);
+  if ($("powerDialog").open) $("powerDialog").close();
   clearKey();
   joining = false;
   $("checkCode").hidden = true;
@@ -160,8 +164,10 @@ async function startApp() {
   text("scanHelp", YaoNative.host());
   text("nativeError", "");
   try {
-    await nativeAPI("state", {});
+    const initial = await nativeAPI("state", {});
     key = "app";
+    // A cold start can land in the last few seconds of a PC timer.
+    syncPower(initial.shutdown);
     joining = false;
     failures = 0;
     text("address", YaoNative.host());
@@ -194,6 +200,7 @@ function foundHost() {
   else poll();
 }
 function nativeOffline() {
+  syncPower(powerState?.phase === "waiting" ? powerState : null, false);
   if (++failures >= 2) {
     YaoNative.discover();
     failures = 0;
@@ -205,163 +212,340 @@ $("scan").onclick = () => {
   YaoNative.scan();
 };
 $("tryAgain").onclick = startApp;
-text("securityText", "App 使用双向 TLS 1.3。已信任的电脑会自动重连。");
+text("securityText", "App 使用双向 TLS 1.3。解除 App 配对不影响单独设置的解锁配对。");
+
+// The controls page is a packaged App asset and works without a server.
+$("scan").insertAdjacentHTML(
+  "afterend",
+  '<button class="secondary" id="controlsPair">' + icon("pc") + "电脑控制</button>",
+);
+$("portal").querySelector('[data-place="connection"]').insertAdjacentHTML(
+  "beforebegin",
+  '<button id="controlsCard" class="connectCard"><i>' +
+    icon("pc") + '</i><span><b>电脑控制</b><small>锁定 · 睡眠 · 关机 · 唤醒</small></span>' +
+    icon("arrow") + '</button>',
+);
+$("side").querySelector('[data-place="connection"]').insertAdjacentHTML(
+  "beforebegin",
+  '<button id="controlsMenu">' + icon("pc") + '电脑控制</button>',
+);
+for (const id of ["controlsPair", "controlsCard", "controlsMenu"])
+  $(id).onclick = () => {
+    $("side").close();
+    $("phoneSettings").close();
+    openControls();
+  };
 
 // Power lives only in the installed app. Do not add a generic Web command for it.
 const powerSVG =
   '<svg width="22" height="22" fill="none" stroke="currentColor" stroke-linecap="round" stroke-width="1.8" viewBox="0 0 24 24"><path d="M12 3v9M6.8 5.6a9 9 0 1 0 10.4 0"/></svg>';
-$("side")
-  .querySelector("nav")
-  .insertAdjacentHTML(
-    "beforeend",
-    '<button id="powerMenu">' + powerSVG + "远程关机</button>",
-  );
-$("portal").insertAdjacentHTML(
-  "beforeend",
-  '<button class="connectCard" id="powerCard" hidden>' +
-    powerSVG +
-    '<span id="powerCaption">远程关机</span><small>需确认</small></button>',
-);
-document.body.insertAdjacentHTML(
-  "beforeend",
-  `<dialog id="powerDialog">
-<div class="line apart"><h2>远程关机</h2><button id="powerClose" class="plain" aria-label="关闭">${icon("close")}</button></div>
-<div class="powerPC">${icon("pc")}<div><strong id="powerHost"></strong><small id="powerIP"></small></div></div>
-<div id="timing"><p>选择关机时间</p>
-<button id="after30" class="timePick"><b>30 秒后关机</b><small>倒计时内可撤销</small>${icon("arrow")}</button>
-<button id="rightNow" class="timePick"><b>立即关机</b><small>确认后无法撤销</small>${icon("arrow")}</button></div>
-<div id="verifying" hidden><h3 id="powerTitle"></h3><p id="powerWarning"></p>
-<button id="doShutdown">验证并确认关机</button><button class="secondary" id="powerBack">返回</button></div>
-<div id="timerPane" hidden><strong id="seconds"></strong><p>请保持 App 在前台并联网。长时间断开连接会取消关机。</p><button class="primary" id="abortJob">取消关机</button></div>
-<p id="powerMsg" role="status"></p><small>仅限授权设备 · 不强制关闭应用</small></dialog>`,
-);
-let powerState = null,
-  prepared = null,
-  authenticating = false,
-  beatBusy = false,
-  terminalID = "";
-function syncPower(s) {
-  const prior = powerState;
+const controlIcon = path => '<svg aria-hidden="true" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + path + '"/></svg>';
+$("controlsCard").insertAdjacentHTML("beforebegin",
+  '<button class="connectCard" id="powerCard" hidden>' + powerSVG +
+  '<span id="powerCaption"></span><small>查看倒计时</small></button>');
+const moonIcon = controlIcon("M20.8 14.1A9 9 0 0 1 9.9 3.2a9 9 0 1 0 10.9 10.9Z");
+const sunIcon = controlIcon("M17 12a5 5 0 1 1-10 0 5 5 0 1 1 10 0ZM12 2v2m0 16v2M2 12h2m16 0h2M5 5l1.4 1.4m11.2 11.2L19 19M5 19l1.4-1.4M17.6 6.4 19 5");
+const clockIcon = controlIcon("M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2");
+document.body.insertAdjacentHTML("beforeend", `<dialog id="powerDialog" class="controlPage" aria-labelledby="controlTitle">
+<div class="controlBar">
+  <button id="powerClose" class="plain" aria-label="返回">${icon("left")}</button>
+  <h2 id="controlTitle">电脑控制</h2>
+  <button id="unlockSetup" class="plain" hidden>${icon("sliders")}管理配对</button>
+</div>
+<section id="controlMain">
+  <div id="controlContext">
+    <div id="timerPane" hidden>
+      <div class="line apart"><strong id="seconds"></strong><button class="primary" id="abortJob">取消关机</button></div>
+      <p id="timerHint"></p>
+    </div>
+    <div class="line apart remoteHeading"><span id="remoteTarget">电脑操作</span><small id="controlHost"></small><span class="tag" id="remoteLink"></span></div>
+  </div>
+  <div id="controlKeys">
+    <button id="lockPC">${controlIcon("M7 10V7a5 5 0 0 1 10 0v3M6 10h12q2 0 2 2v7q0 2-2 2H6q-2 0-2-2v-7q0-2 2-2ZM12 14v3")}锁定<small id="lockTip"></small></button>
+    <button id="sleepPC">${moonIcon}睡眠<small id="sleepTip"></small></button>
+    <button id="shutdownPC" aria-haspopup="dialog" aria-controls="shutdownTime">${powerSVG}关机<small id="shutdownTip"></small></button>
+    <button id="wakePC">${sunIcon}唤醒<small id="wakeTip"></small></button>
+  </div>
+  <div id="controlFeedback">
+    <p id="sessionNotice" role="status"></p>
+    <p id="remoteHelp"></p>
+    <button id="cancelSession" class="secondary" hidden>取消操作</button>
+  </div>
+</section></dialog>
+<dialog id="shutdownTime" aria-labelledby="shutdownTitle" aria-describedby="shutdownTarget">
+  <div class="line apart">
+    <h2 id="shutdownTitle">选择关机时间</h2>
+    <button class="plain" id="dismissShutdown" aria-label="取消" autofocus>${icon("close")}</button>
+  </div>
+  <p id="shutdownTarget"></p>
+  <button id="after30">${clockIcon}<span>30 秒后关机<small id="delayTip"></small></span></button>
+  <button id="rightNow">${powerSVG}<span>立即关机<small>验证后立即执行，无法撤销</small></span></button>
+</dialog>`);
+let powerState = null, desktopPower = null, connectedPC = false, bootState = 0;
+let currentSession = "", terminalID = "", cancelling = false, selectedHost = "";
+let noticeTimeout, guardTimeout, shutdownGuard = false, bootTarget = "";
+// A state poll started before a submission, cancellation or resume must not
+// replace the PC's newer answer or bring back a cancelled countdown.
+let powerEpoch = 0;
+const legacyGrant = s => s && s.canShutdown === undefined && s.canSession === undefined &&
+  s.action === undefined && s.canSchedule === undefined && s.scheduled === undefined;
+function refreshControls() {
+  if (!$("powerDialog").open) return;
+  bootState = typeof YaoNative.unlockState === "function" ? YaoNative.unlockState() : 0;
+  bootTarget = bootState === 2 && YaoNative.unlockTarget?.() || "";
+  $("unlockSetup").hidden = bootState !== 2;
+  renderControls();
+}
+function renderControls() {
+  if (!$("powerDialog").open) return;
+  const host = YaoNative.host(), s = desktopPower, live = connectedPC && !!key && !!host;
+  const wait = powerState?.phase === "waiting";
+  const sessionOK = live && s?.canSession === true;
+  const shutdownOK = live && (s?.canShutdown === true || legacyGrant(s));
+  const pending = !!currentSession, busy = pending || wait || s?.phase === "sending"
+    || powerState?.phase === "accepted";
+  const target = (live && s?.host ? s.host + " · " : "") + host;
+  const otherPC = !!(host && bootTarget && target.toLowerCase() !== bootTarget.toLowerCase() &&
+    ((live && s?.host) || !bootTarget.endsWith(" · " + host)));
+  const missingTarget = bootState === 2 && !bootTarget;
+  text("remoteLink", live ? "已连接" : host ? "离线" : bootTarget ? "解锁已配对" : "未配对");
+  $("remoteLink").classList.toggle("on", live);
+  // Keep the target visible even when the ordinary App connection is offline.
+  const computer = (live && s?.host) || (otherPC ? host : bootTarget.split(" · ")[0]) || host;
+  text("controlHost", computer || "");
+  $("controlHost").title = (otherPC || wait ? target : bootTarget || target) || "";
+  const denied = !live || (!sessionOK && !shutdownOK) ? "" : legacyGrant(s) ? "需升级" : "未授权";
+  text("lockTip", sessionOK ? "" : denied);
+  text("sleepTip", sessionOK ? "" : denied);
+  text("shutdownTip", shutdownOK ? "" : denied);
+  text("wakeTip", otherPC ? "解锁目标不同" : missingTarget ? "请检查配对" :
+    ["需 Android 11+", "点击配对", "", "继续配对"][bootState]);
+  $("lockPC").disabled = $("sleepPC").disabled = !sessionOK || busy;
+  $("shutdownPC").disabled = !shutdownOK || busy;
+  $("wakePC").disabled = ![1, 2, 3].includes(bootState) || otherPC || missingTarget || busy;
+  $("unlockSetup").disabled = pending || wait;
+  $("cancelSession").hidden = !pending;
+  $("timerPane").hidden = !wait;
+  $("abortJob").disabled = cancelling || !live || !wait;
+  if (wait) {
+    text("seconds", live ? powerState.left + " 秒后关机" : "关机状态待确认");
+    text("timerHint", !live ? "连接已断开，电脑可能仍会关机。请重新连接或在电脑上取消。" :
+      powerState.scheduled ? "电脑正在计时。切到后台后仍会按时关机。" : "旧版关机请求可能因断开连接而取消。");
+  }
+  if ($("shutdownTime").open) {
+    if (!shutdownOK || busy || selectedHost !== target) dismissShutdown();
+    else {
+      $("after30").disabled = shutdownGuard || s.canSchedule !== true;
+      $("rightNow").disabled = shutdownGuard;
+      text("delayTip", s.canSchedule === true ? "可在倒计时内取消，切到后台仍会关机" : "请先更新电脑端以使用定时关机");
+    }
+  }
+  let help = "";
+  if (wait) help = "";
+  else if (otherPC) help = "解锁配对指向另一台电脑（" + bootTarget + "），请在「管理配对」中核对。";
+  else if (missingTarget) help = "请在「管理配对」中核对解锁电脑。";
+  else if (!host) help = "锁定、睡眠和关机需先扫描电脑的 App 配对码。";
+  else if (!live) help = bootState === 2 && !otherPC ? "电脑离线时，可在同一家庭网络内尝试唤醒。" : "请确认电脑已开机，手机与电脑在同一局域网。";
+  else if (!sessionOK && !shutdownOK) help = "在电脑端「电脑控制」中按需开启「锁定与睡眠」和「远程关机」。";
+  else if (legacyGrant(s)) help = "请更新电脑端以使用锁定和睡眠。";
+  else if (!sessionOK || !shutdownOK)
+    help = "请在电脑端「电脑控制」中开启" + (!sessionOK ? "「锁定与睡眠」" : "「远程关机」") + "。";
+  text("remoteHelp", help);
+}
+function noticeSession(message, warn = false) {
+  clearTimeout(noticeTimeout);
+  text("sessionNotice", message);
+  $("sessionNotice").classList.toggle("warn", warn);
+  if (message) {
+    const notice = $("sessionNotice");
+    if ($("powerDialog").open && !$("shutdownTime").open && powerState?.phase !== "waiting"
+        && notice.getBoundingClientRect().bottom > innerHeight) {
+      notice.scrollIntoView({block:"nearest"});
+    }
+    noticeTimeout = setTimeout(() => text("sessionNotice", ""), warn ? 8000 : 4000);
+  }
+}
+function controlResult(outcome) {
+  const message = {
+    unlocked: "已解锁", already: "已进入桌面",
+    cancelled: "已取消", timeout: "电脑未就绪，请查看电脑屏幕和网络。",
+    unconfirmed: "未确认解锁，请先查看电脑屏幕。", error: "操作未完成，请重试。",
+    paired: "解锁配对成功", removed: "已移除解锁配对", unpaired: "请在两端核对解锁配对。",
+    offline: "请连接电脑所在的 Wi-Fi，确认手机与电脑在同一子网。",
+    address: "手机地址或网关与配对时不同，请检查家庭 Wi-Fi 的地址分配。",
+    changed: "网络已切换，请在 Wi-Fi 稳定后重试。",
+    wifivpn: "未找到可用的 Wi-Fi。请连接家庭 Wi-Fi，并确认 VPN 允许 YaoLink 直连。",
+    vpn: "请在 VPN 中允许局域网访问，或将 YaoLink 设为分应用直连。",
+    vpndenied: "系统禁止直连。请检查 VPN 分应用设置和本地网络权限。",
+    networkdenied: "无法使用 Wi-Fi 直连，请检查本地网络权限。",
+    biometric: "指纹验证未通过，请重试。",
+    disabled: "请在电脑端开启「允许指纹登录」。", busy: "电脑正忙，请稍后重试。",
+  }[outcome];
+  refreshControls();
+  if (typeof message === "string") noticeSession(message, message.endsWith("。"));
+}
+function openControls() {
+  if (!$("powerDialog").open) $("powerDialog").showModal();
+  if (!currentSession) noticeSession("");
+  refreshControls();
+  $("powerDialog").scrollTop = 0;
+}
+function stopSession() {
+  if (currentSession) YaoNative.stopSessionRequest(currentSession);
+}
+function dismissShutdown() {
+  clearTimeout(guardTimeout);
+  shutdownGuard = false;
+  selectedHost = "";
+  if ($("shutdownTime").open) $("shutdownTime").close();
+}
+function backControl() {
+  if ($("shutdownTime").open) dismissShutdown();
+  else $("powerDialog").close();
+}
+$("wakePC").onclick = () => {
+  // A change between drawing and tapping must not turn setup into a login.
+  const previous = bootState, target = bootTarget;
+  refreshControls();
+  if ($("wakePC").disabled || !$("powerDialog").open) return;
+  if (previous !== bootState || target !== bootTarget)
+    return noticeSession("配对信息已变化，请核对后再点一次。", true);
+  noticeSession("");
+  if (bootState === 2) YaoNative.unlockScreen();
+  else YaoNative.unlockSetup();
+};
+$("unlockSetup").onclick = () => { noticeSession(""); YaoNative.unlockSetup(); };
+$("cancelSession").onclick = stopSession;
+$("powerClose").onclick = backControl;
+$("powerDialog").onclose = () => { dismissShutdown(); stopSession(); };
+$("powerCard").onclick = openControls;
+$("shutdownPC").onclick = () => {
+  if (!connectedPC || !powerState || currentSession || $("shutdownPC").disabled) return;
+  noticeSession("");
+  const ip = YaoNative.host();
+  selectedHost = (desktopPower?.host ? desktopPower.host + " · " : "") + ip;
+  text("shutdownTarget", selectedHost);
+  // Opening the sheet never prepares a ticket. Avoid accidental double taps.
+  shutdownGuard = true;
+  $("shutdownTime").showModal();
+  renderControls();
+  guardTimeout = setTimeout(() => { shutdownGuard = false; renderControls(); }, 350);
+};
+$("dismissShutdown").onclick = dismissShutdown;
+$("shutdownTime").oncancel = e => { e.preventDefault(); dismissShutdown(); };
+$("shutdownTime").onclick = e => {
+  if (e.target !== $("shutdownTime")) return;
+  const r = e.target.getBoundingClientRect();
+  if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) dismissShutdown();
+};
+async function requestSession(action, delay = 0) {
+  const shutdown = action === "shutdown";
+  if (!connectedPC || currentSession || (shutdown ? !powerState || shutdownGuard : desktopPower?.canSession !== true)) return;
+  const ip = YaoNative.host(), pc = desktopPower?.host;
+  if (shutdown) {
+    if (!$("shutdownTime").open || selectedHost !== ((pc ? pc + " · " : "") + ip)
+        || $("shutdownPC").disabled || (delay === 30 && desktopPower.canSchedule !== true)) return;
+    dismissShutdown();
+  }
+  const id = currentSession = String(++seq);
+  noticeSession("");
+  renderControls();
+  try {
+    const result = await new Promise((resolve, reject) => {
+      pendingCalls.set(id, {resolve, reject});
+      if (action === "lock") YaoNative.requestLock(id, ip);
+      else if (action === "sleep") YaoNative.requestSleep(id, ip);
+      else YaoNative.requestShutdown(id, ip, delay);
+    });
+    if ((result.action !== action && !(shutdown && legacyGrant(result))) || ip !== YaoNative.host()
+        || pc !== result.host || (shutdown && result.delay !== delay)
+        || (delay === 30 && (result.scheduled !== true || result.phase !== "waiting")))
+      throw Error("请核对电脑上的操作结果。");
+    if (shutdown) {
+      ++powerEpoch;
+      syncPower(result);
+    }
+    if (result.phase === "sending")
+      noticeSession(({lock:"锁定", sleep:"睡眠", shutdown:"关机"})[action] + "请求已送达");
+  } catch (e) { noticeSession(e.message, true); }
+  finally {
+    pendingCalls.delete(id);
+    currentSession = "";
+    renderControls();
+  }
+}
+$("lockPC").onclick = () => requestSession("lock");
+$("sleepPC").onclick = () => requestSession("sleep");
+$("after30").onclick = () => requestSession("shutdown", 30);
+$("rightNow").onclick = () => requestSession("shutdown", 0);
+function syncPower(s, connected = true) {
+  const lastJob = powerState;
+  connectedPC = connected;
+  desktopPower = s;
+  const terminal = s?.id && ["cancelled", "accepted", "error"].includes(s.phase);
+  if (terminal && terminalID !== s.id) {
+    terminalID = s.id;
+    const message = s.phase === "cancelled" && s.action === "shutdown" ? "已取消关机" : s.note;
+    if (message && $("powerDialog").open) noticeSession(message, s.phase === "error");
+    else if (message && s.phase !== "accepted") toast(message);
+  }
+  if (s && !legacyGrant(s)) {
+    if (s.canShutdown !== true) s = null;
+    else if (s.action && s.action !== "shutdown")
+      s = { host: s.host, canShutdown: true, canSchedule:s.canSchedule, action: "", phase: "", id: "" };
+  }
   powerState = s;
   const waiting = s?.phase === "waiting";
-  $("powerCard").hidden = !s;
-  text("powerCaption", waiting ? "取消关机 · " + s.left + " 秒" : "远程关机");
-  text("powerHost", s?.host || "当前电脑");
-  text("powerIP", YaoNative.host());
-  if (!s) {
-    prepared = null;
-    text("powerMsg", "请在电脑「连接设备」中，为此手机勾选「允许远程关机」。");
-  } else if (!prior) text("powerMsg", "");
-  if (waiting || s?.phase === "sending" || s?.phase === "accepted")
-    prepared = null;
-  if (
-    s &&
-    ["cancelled", "accepted", "error"].includes(s.phase) &&
-    terminalID !== s.id
-  ) {
-    terminalID = s.id;
-    prepared = null;
-    text("powerMsg", s.note);
-    if (!$("powerDialog").open) toast(s.note);
-  }
-  if (waiting) text("powerMsg", "");
-  if (s?.phase === "sending")
-    text("powerMsg", "请求已提交，等待 Windows 响应。若电脑离线，结果未知。");
-  text("seconds", waiting ? s.left + " 秒" : "");
-  $("timerPane").hidden = !waiting;
-  $("timing").hidden =
-    !s || waiting || !!prepared || ["accepted", "sending"].includes(s.phase);
-  $("verifying").hidden = !prepared;
+  $("powerCard").hidden = !waiting;
+  text("powerCaption", waiting && connected ? s.left + " 秒后关机" : "关机状态待确认");
+  renderControls();
+  if (waiting && lastJob?.id !== s.id && $("powerDialog").open) $("powerDialog").scrollTop = 0;
 }
-function openPower() {
-  $("side").close();
-  $("powerDialog").showModal();
-  syncPower(powerState);
-  $("powerClose").focus();
-}
-$("powerCard").onclick = $("powerMenu").onclick = openPower;
-$("powerClose").onclick = () => $("powerDialog").close();
-$("powerDialog").onclose = () => {
-  if (!authenticating) prepared = null;
-};
-async function selectTiming(delay) {
-  if (!powerState || authenticating) return;
-  $("after30").disabled = $("rightNow").disabled = true;
+$("abortJob").onclick = async () => {
+  const id = powerState?.id;
+  if (!connectedPC || !id || cancelling || powerState.phase !== "waiting") return;
+  cancelling = true;
+  renderControls();
   try {
-    const s = await nativeAPI("power/prepare", { Delay: delay });
-    if (!$("powerDialog").open) return;
-    prepared = s;
-    text("powerTitle", delay ? "确认 30 秒后关机？" : "确认立即关机？");
-    text(
-      "powerWarning",
-      "请保存文档，关机将中断播放并清空临时分享。" +
-        (delay
-          ? "验证后开始倒计时，手机和电脑均可取消。"
-          : "验证后立即提交给 Windows，无法撤销。"),
-    );
-    text("powerMsg", "");
-    syncPower(s);
-    $("powerBack").focus();
-    $("doShutdown").disabled = true;
-    setTimeout(() => {
-      if (!authenticating) $("doShutdown").disabled = false;
-    }, 800);
+    const result = await nativeAPI("power/cancel", { Action: "shutdown", ID: id });
+    if (result.id !== id || result.phase !== "cancelled" || result.host !== powerState?.host ||
+        (result.action !== "shutdown" && !legacyGrant(result))) throw Error();
+    ++powerEpoch;
+    if (id === powerState?.id) syncPower(result);
   } catch (e) {
-    text("powerMsg", e.message);
+    noticeSession("未能确认取消结果，请查看电脑。", true);
+    syncNow();
   } finally {
-    $("after30").disabled = $("rightNow").disabled = false;
-  }
-}
-$("after30").onclick = () => selectTiming(30);
-$("rightNow").onclick = () => selectTiming(0);
-async function cancelJob() {
-  const current = prepared || powerState;
-  if (!current?.id) return;
-  prepared = null;
-  try {
-    syncPower(await nativeAPI("power/cancel", { ID: current.id }));
-  } catch (e) {
-    text("powerMsg", "未能确认取消结果，请查看电脑。" + e.message);
-  }
-}
-$("abortJob").onclick = $("powerBack").onclick = cancelJob;
-$("doShutdown").onclick = async () => {
-  if (!prepared || authenticating) return;
-  const job = prepared;
-  authenticating = true;
-  $("doShutdown").disabled = $("powerBack").disabled = true;
-  try {
-    const state = await new Promise((resolve, reject) => {
-      const id = String(++seq);
-      pendingCalls.set(id, { resolve, reject });
-      YaoNative.verifyShutdown(id, job.id, job.delay, job.host);
-    });
-    prepared = null;
-    syncPower(state);
-  } catch (e) {
-    prepared = null;
-    syncPower(powerState);
-    text(
-      "powerMsg",
-      e.code === 503 ? "连接已中断，关机结果未知。请检查电脑。" : e.message,
-    );
-  } finally {
-    authenticating = false;
-    $("doShutdown").disabled = $("powerBack").disabled = false;
+    cancelling = false;
+    renderControls();
   }
 };
-setInterval(async () => {
-  if (document.hidden || beatBusy || powerState?.phase !== "waiting") return;
-  beatBusy = true;
-  try {
-    const result = await nativeAPI("power/beat", { ID: powerState.id });
-    if (result.id === powerState?.id) syncPower(result);
-  } catch (e) {
-    text("powerMsg", "暂时失去连接，关机状态待确认。");
-  } finally {
-    beatBusy = false;
+async function resumeComputerControls() {
+  const host = YaoNative.host();
+  if (!host) return;
+  const generation = ++powerEpoch;
+  if (!key) {
+    if (!joining) startApp();
+    return;
   }
-}, 1500);
+  if (!working || powerState?.phase !== "waiting") {
+    syncNow();
+    return;
+  }
+  // Do not wait behind a stale network request if the user returns to
+  // cancel a shutdown. This path can query state, never submit a command.
+  const id = powerState.id;
+  try {
+    const fresh = await nativeAPI("state", {});
+    if (generation === powerEpoch && host === YaoNative.host() &&
+        powerState?.id === id && powerState.phase === "waiting") {
+      ++powerEpoch;
+      syncPower(fresh.shutdown);
+    }
+  } catch (_) {
+    if (generation === powerEpoch) syncNow();
+  }
+}
 
 // Only the App adds this gesture. Web browsers keep their normal navigation.
 // Stop on horizontal swipes and gestures beginning inside a nested scroller.

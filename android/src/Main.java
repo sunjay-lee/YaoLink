@@ -26,6 +26,7 @@ public class Main extends Activity {
   // whose authorized digests are immutable, even after an in-place APK upgrade.
   static final String LEGACY = "YaoLink-v3", TLS_KEY = "YaoLink-v3-tls1";
   WebView web;
+  final ComputerControls controls = new ComputerControls(this);
   ValueCallback<Uri[]> files;
   SharedPreferences prefs;
   volatile SecureLink link;
@@ -91,6 +92,18 @@ public class Main extends Activity {
     prefs = getSharedPreferences("YaoLink", MODE_PRIVATE);
     web = new WebView(this);
     web.setBackgroundColor(Color.rgb(17, 22, 19));
+    web.setFilterTouchesWhenObscured(true);
+    web.setOnTouchListener((v, event) -> {
+      int flags = MotionEvent.FLAG_WINDOW_IS_OBSCURED | MotionEvent.FLAG_WINDOW_IS_PARTIALLY_OBSCURED;
+      if (event.getActionMasked() == MotionEvent.ACTION_UP && (event.getFlags() & flags) == 0)
+        controls.gesture();
+      return false;
+    });
+    web.setOnKeyListener((v, code, event) -> {
+      if (event.getAction() == KeyEvent.ACTION_UP && (code == KeyEvent.KEYCODE_ENTER
+          || code == KeyEvent.KEYCODE_DPAD_CENTER || code == KeyEvent.KEYCODE_SPACE)) controls.gesture();
+      return false;
+    });
     FrameLayout root = new FrameLayout(this);
     root.setBackgroundColor(Color.rgb(17, 22, 19));
     root.addView(web);
@@ -121,7 +134,7 @@ public class Main extends Activity {
             Uri u = r.getUrl();
             String p = u.getPath();
             if (r.getUrl().toString().startsWith(ROOT)
-                && p.matches("/(phone.html|logo.svg|ui.css|icons.js|native.js|link.js|phone.js)")) {
+                && p.matches("/(phone.html|logo.svg|ui.css|controls.css|icons.js|native.js|link.js|phone.js)")) {
               String mime =
                   p.endsWith("js")
                       ? "application/javascript"
@@ -188,7 +201,11 @@ public class Main extends Activity {
   protected void onResume() {
     super.onResume();
     foreground = true;
-    if (web != null) web.onResume();
+    if (web != null) {
+      web.onResume();
+      script("if(typeof refreshControls==='function')refreshControls();"
+          + "if(typeof resumeComputerControls==='function')resumeComputerControls()");
+    }
   }
 
   protected void onPause() {
@@ -199,6 +216,7 @@ public class Main extends Activity {
 
   protected void onDestroy() {
     gone = true;
+    controls.destroy();
     if (search != null) search.stop();
     for (HttpsURLConnection c : active.values()) c.disconnect();
     pool.shutdownNow();
@@ -209,6 +227,13 @@ public class Main extends Activity {
 
   protected void onActivityResult(int req, int status, Intent data) {
     super.onActivityResult(req, status, data);
+    if (req == ComputerControls.QUICK) {
+      String outcome = status == RESULT_OK && data != null ? data.getStringExtra("outcome") : null;
+      if ("already".equals(outcome)) DisplayWake.request(this, data);
+      if (outcome != null && outcome.matches("[a-z]{1,20}"))
+        script("if(typeof controlResult==='function')controlResult(" + JSONObject.quote(outcome) + ")");
+      return;
+    }
     if (req == 11 && files != null) {
       ArrayList<Uri> a = new ArrayList<>();
       if (status == RESULT_OK && data != null) {
@@ -383,65 +408,45 @@ public class Main extends Activity {
 
   public final class Bridge {
     @JavascriptInterface
-    public void verifyShutdown(String id, String job, int delay, String pc) {
-      runOnUiThread(
-          () -> {
-            if (gone
-                || isFinishing()
-                || job == null
-                || !job.matches("[0-9a-f]{48}")
-                || (delay != 0 && delay != 30)
-                || link == null) {
-              reply(id, 409, "无效的关机请求");
-              return;
-            }
-            final SecureLink original = link;
-            if (!getSystemService(KeyguardManager.class).isDeviceSecure()) {
-              reply(id, 403, "请先为手机设置安全锁屏");
-              return;
-            }
-            try {
-              android.hardware.biometrics.BiometricPrompt prompt =
-                  new android.hardware.biometrics.BiometricPrompt.Builder(Main.this)
-                      .setTitle(delay == 0 ? "验证后立即关机" : "验证后 30 秒关机")
-                      .setSubtitle("电脑 " + pc + " · " + original.host)
-                      .setDescription("请先保存文档。通过验证即提交本次关机。")
-                      .setConfirmationRequired(true)
-                      .setDeviceCredentialAllowed(true)
-                      .build();
-              prompt.authenticate(
-                  new CancellationSignal(),
-                  getMainExecutor(),
-                  new android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
-                    @Override
-                    public void onAuthenticationError(int code, CharSequence msg) {
-                      reply(id, 403, "未通过验证，未提交关机");
-                    }
+    public int unlockState() {
+      if (Build.VERSION.SDK_INT < 30) return 0;
+      if (cn.yaolink.unlock.Main.isReady(Main.this)) return 2;
+      return cn.yaolink.unlock.Main.pairedTarget(Main.this).isEmpty() ? 1 : 3;
+    }
 
-                    @Override
-                    public void onAuthenticationSucceeded(
-                        android.hardware.biometrics.BiometricPrompt.AuthenticationResult result) {
-                      if (gone || isFinishing() || link != original) {
-                        reply(id, 409, "连接已变更，未提交");
-                        return;
-                      }
-                      try {
-                        byte[] b =
-                            new JSONObject()
-                                .put("ID", job)
-                                .put("Delay", delay)
-                                .toString()
-                                .getBytes(java.nio.charset.StandardCharsets.UTF_8);
-                        pool.execute(() -> call(id, original, "power/confirm", "{}", b, null));
-                      } catch (Exception e) {
-                        reply(id, 409, "验证已过期");
-                      }
-                    }
-                  });
-            } catch (Exception e) {
-              reply(id, 403, "无法使用系统身份验证，未提交");
-            }
-          });
+    @JavascriptInterface
+    public String unlockTarget() {
+      return cn.yaolink.unlock.Main.pairedTarget(Main.this);
+    }
+
+    @JavascriptInterface
+    public void unlockSetup() {
+      runOnUiThread(() -> controls.launch(false));
+    }
+
+    @JavascriptInterface
+    public void unlockScreen() {
+      runOnUiThread(() -> controls.launch(true));
+    }
+
+    @JavascriptInterface
+    public void requestLock(String id, String ip) {
+      runOnUiThread(() -> controls.request(id, ip, PowerRequest.LOCK, 0));
+    }
+
+    @JavascriptInterface
+    public void requestSleep(String id, String ip) {
+      runOnUiThread(() -> controls.request(id, ip, PowerRequest.SLEEP, 0));
+    }
+
+    @JavascriptInterface
+    public void stopSessionRequest(String id) {
+      runOnUiThread(() -> controls.stop(id));
+    }
+
+    @JavascriptInterface
+    public void requestShutdown(String id, String ip, int delay) {
+      runOnUiThread(() -> controls.request(id, ip, PowerRequest.SHUTDOWN, delay));
     }
 
     @JavascriptInterface
@@ -551,12 +556,27 @@ public class Main extends Activity {
     @JavascriptInterface
     public void send(
         String id, String path, String headers, String text, boolean binary, String dest) {
-      if (path.equals("power/beat") && !foreground) {
-        reply(id, 409, "App 已离开前台");
-        return;
-      }
-      if (path.equals("power/confirm")) {
-        reply(id, 403, "必须先验证本人");
+      if (path.startsWith("power/")) {
+        if (!path.equals("power/cancel")) {
+          reply(id, 403, "必须先验证本人");
+          return;
+        }
+        if (!foreground || binary || !dest.isEmpty() || text == null || text.length() > 160) {
+          reply(id, 409, "请返回 App 查看关机状态");
+          return;
+        }
+        try {
+          JSONObject input = new JSONObject(text);
+          String job = input.getString("ID");
+          if (!PowerRequest.SHUTDOWN.equals(input.opt("Action")) || !job.matches("[0-9a-f]{48}"))
+            throw new IllegalArgumentException();
+          byte[] body = new JSONObject().put("Action", PowerRequest.SHUTDOWN)
+              .put("ID", job).toString().getBytes(java.nio.charset.StandardCharsets.UTF_8);
+          SecureLink target = link;
+          pool.execute(() -> call(id, target, path, "{}", body, null));
+        } catch (Exception invalid) {
+          reply(id, 400, "无效的关机请求");
+        }
         return;
       }
       byte[] body = binary ? pending : text.getBytes(java.nio.charset.StandardCharsets.UTF_8);

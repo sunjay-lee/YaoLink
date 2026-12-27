@@ -1,6 +1,7 @@
 package platform
 
 import (
+	"errors"
 	"fmt"
 	"os/exec"
 	"path/filepath"
@@ -11,6 +12,60 @@ import (
 
 	"golang.org/x/sys/windows"
 )
+
+// LockWorkStation is asynchronous. A successful call only indicates
+// that Windows initiated the request.
+func LockPC() error {
+	ok, _, err := user.NewProc("LockWorkStation").Call()
+	if ok == 0 {
+		return fmt.Errorf("LockWorkStation: %w", err)
+	}
+	return nil
+}
+
+// Ask for sleep explicitly. Keep wake events enabled, never force a
+// transition, and do not substitute hibernation or shutdown on failure.
+func SleepPC() (result error) {
+	suspend := windows.NewLazySystemDLL("powrprof.dll").NewProc("SetSuspendState")
+	if err := suspend.Find(); err != nil {
+		return err
+	}
+	var token windows.Token
+	if err := windows.OpenProcessToken(windows.CurrentProcess(), windows.TOKEN_ADJUST_PRIVILEGES|windows.TOKEN_QUERY, &token); err != nil {
+		return err
+	}
+	defer token.Close()
+	var request, prev windows.Tokenprivileges
+	request.PrivilegeCount = 1
+	request.Privileges[0].Attributes = windows.SE_PRIVILEGE_ENABLED
+	if err := windows.LookupPrivilegeValue(nil, str("SeShutdownPrivilege"), &request.Privileges[0].Luid); err != nil {
+		return err
+	}
+	// AdjustTokenPrivileges can return TRUE with ERROR_NOT_ALL_ASSIGNED.
+	// Read GetLastError from the same call and restore the exact prior state.
+	var size uint32
+	adjust := windows.NewLazySystemDLL("advapi32.dll").NewProc("AdjustTokenPrivileges")
+	ok, _, err := adjust.Call(uintptr(token), 0, uintptr(unsafe.Pointer(&request)), unsafe.Sizeof(prev),
+		uintptr(unsafe.Pointer(&prev)), uintptr(unsafe.Pointer(&size)))
+	if ok == 0 {
+		return fmt.Errorf("AdjustTokenPrivileges: %w", err)
+	}
+	if prev.PrivilegeCount != 0 {
+		defer func() {
+			if e := windows.AdjustTokenPrivileges(token, false, &prev, 0, nil, nil); e != nil {
+				result = errors.Join(result, e)
+			}
+		}()
+	}
+	if err != syscall.Errno(0) {
+		return err
+	}
+	ok, _, err = suspend.Call(0, 0, 0)
+	if byte(ok) == 0 { // BOOLEAN, not BOOL
+		return fmt.Errorf("SetSuspendState: %w", err)
+	}
+	return nil
+}
 
 // The OS timeout is always zero. The optional cancellable wait is entirely in YaoLink.
 func ShutdownPC() error {

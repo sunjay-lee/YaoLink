@@ -139,7 +139,7 @@ func (h *hub) link(w http.ResponseWriter, r *http.Request, n *network) {
 	h.pruneTransfers()
 	if h.powerBusy() && action != "list" && action != "delete" {
 		h.Unlock()
-		bad(w, 409, "关机期间暂停传输")
+		bad(w, 409, "正在处理电源请求，请稍后再传输")
 		return
 	}
 	if h.Stopping {

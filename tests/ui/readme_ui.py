@@ -20,7 +20,7 @@ respond=(path,body)=>{
         data.features.ManageLater=false;
         data.features.LaterWrite=false;
     }
-    if(path==="state")data.shutdown={phase:"",host:"客厅电脑"};
+    if(path==="state")data.shutdown=window.shotJob||{phase:"",host:"客厅电脑",canShutdown:true,canSession:true,canSchedule:true,action:""};
     return data;
 };
 """
@@ -35,9 +35,18 @@ with sync_playwright() as pw:
     p=page_for(True)
     p.wait_for_selector("#biliCard")
     shot(p,"home")
-    p.click("#powerCard");p.wait_for_selector("#timing")
+    p.evaluate("YaoNative.unlockState=()=>2;YaoNative.unlockTarget=()=>'客厅电脑 · 192.168.50.10'")
+    p.click("#controlsCard")
+    p.wait_for_selector("#shutdownPC:enabled")
+    shot(p,"controls")
+    p.evaluate("""()=>{
+      const job={...desktopPower,id:'a'.repeat(48),phase:'waiting',action:'shutdown',delay:30,left:24,scheduled:true};
+      window.shotJob=job;
+      syncPower(job);
+    }""")
+    p.wait_for_selector("#timerPane")
     shot(p,"shutdown")
-    p.click("#powerClose")
+    p.reload();p.evaluate('startApp()');p.wait_for_selector("#biliCard")
     p.click("#menuBtn");p.click("#biliMenu summary")
     shot(p,"menu")
     p.click("#xTab")

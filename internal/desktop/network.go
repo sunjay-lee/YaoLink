@@ -46,6 +46,12 @@ func server(handler http.Handler) *http.Server {
 	return &http.Server{Handler: handler, ReadTimeout: 6 * time.Second, ReadHeaderTimeout: 4 * time.Second, WriteTimeout: 13 * time.Second, IdleTimeout: 25 * time.Second, MaxHeaderBytes: 16384}
 }
 func (h *hub) startLAN(ip string) error {
+	return h.rebindLAN(ip, false)
+}
+
+// Only automatic network recovery can carry over a confirmed PC timer.
+// Explicitly stopping or changing the listener still cancels power requests.
+func (h *hub) rebindLAN(ip string, automatic bool) error {
 	var n network
 	for _, x := range networks() {
 		if x.IP == ip {
@@ -55,7 +61,9 @@ func (h *hub) startLAN(ip string) error {
 	if ip != "" && n.IP == "" {
 		return errors.New("没有找到该网卡，请刷新页面")
 	}
-	h.cancelPowerLocked("连接变更，关机取消")
+	if !automatic || h.Power.Phase != "waiting" || !h.Power.Scheduled {
+		h.cancelPowerLocked("连接变更，电源请求已取消")
+	}
 	if h.Advert != nil {
 		go h.Advert.Shutdown()
 		h.Advert = nil

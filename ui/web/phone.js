@@ -519,6 +519,7 @@ function draw() {
 async function poll() {
   if (!key || working || document.hidden) return;
   const before = key;
+  const pollEpoch = nativeApp ? powerEpoch : 0;
   working = true;
   try {
     const d = await api("state", {}, key);
@@ -533,7 +534,7 @@ async function poll() {
       "channelName",
       (nativeApp ? "App · " : "Web · ") + d.self.ID.slice(-4).toUpperCase(),
     );
-    if (nativeApp) syncPower(d.shutdown);
+    if (nativeApp && pollEpoch === powerEpoch) syncPower(d.shutdown);
     transfer.mobile(d, key);
     moving = d.moving || {};
     tabs = d.tabs;
@@ -614,7 +615,7 @@ async function poll() {
       text("error", "配对已失效，请查看电脑上的新配对码");
     } else {
       connection(false);
-      if (nativeApp) nativeOffline();
+      if (nativeApp && pollEpoch === powerEpoch) nativeOffline();
     }
   } finally {
     working = false;

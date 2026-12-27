@@ -9,9 +9,11 @@ base=Path(__file__).resolve().parents[2]
 staging=Path(os.environ["YAOLINK_PREVIEW"])
 out=base/"docs"/"images"
 out.mkdir(parents=True,exist_ok=True)
-shots="home compact series manage account pick confirm files desktop updates web-control shutdown".split()
+shots="home compact series manage account pick confirm files desktop updates web-control".split()
 for name in shots:
     shutil.copyfile(staging/(name+".png"),out/(name+".png"))
+for source, target in [("phone-controls", "control"), ("phone-timing", "timing"), ("phone-countdown", "shutdown")]:
+    shutil.copyfile(staging/(source+".png"),out/(target+".png"))
 def inline(path):
     mime="svg+xml" if path.suffix==".svg" else "png"
     return "data:image/"+mime+";base64,"+base64.b64encode(path.read_bytes()).decode()
@@ -38,7 +40,7 @@ figure img{width:100%;display:block;border-radius:15px}
 .phone img{border-radius:27px}
 </style><section>
 <main><header><img src="LOGO">个人局域网助手</header><h1>YaoLink</h1>
-<h2>手机选片，电脑播放</h2><p>文件互传　·　剪贴板　·　远程关机</p>
+<h2>手机选片，电脑播放</h2><p>文件互传　·　剪贴板　·　电脑控制</p>
 <footer><b>Windows</b><i></i><b>Android</b><i></i><b>Web</b></footer>
 </main>
 <figure class="pc"><img src="DESKTOP"></figure><figure class="phone"><img src="MOBILE"></figure>

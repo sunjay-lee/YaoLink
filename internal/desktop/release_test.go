@@ -48,7 +48,7 @@ func TestDirectPlayWithoutQueue(t *testing.T) {
 func TestStopProtection(t *testing.T) {
 	h, lan := fixture()
 	k := paired(t, h, lan)
-	for _, path := range []string{"quit", "restart", "startup", "startupToggle"} {
+	for _, path := range []string{"quit", "restart", "startup", "startupToggle", "unlockManager", "unlockAction", "unlockStatus", "allowSession"} {
 		if request(lan, path, "{}", k, nil).Code != 404 {
 			t.Fatal("admin path exposed", path)
 		}

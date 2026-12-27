@@ -28,11 +28,12 @@
             <button data-panel="transfer">
               <i data-icon="transfer"></i>文件互传
             </button>
+            <button data-panel="control"><i data-icon="power"></i>电脑控制</button>
             <button data-panel="app">
               <i data-icon="sliders"></i>应用设置
             </button>
           </nav>
-          <small class="build">YaoLink　3.1.5</small>
+          <small class="build">3.2</small>
         </aside>
         <div class="workArea">
           <div class="headline">
@@ -123,8 +124,6 @@
                   同一地址有多个连接。App 和 Web
                   可同时使用，传文件时请核对入口和编号。
                 </p>
-                <p id="powerTip">仅已信任的 App 可单独授权远程关机。</p>
-                <button id="cancelShutdown" hidden>取消关机</button>
               </section>
               <section class="panel browserPanel">
                 <div class="line apart">
@@ -314,6 +313,47 @@
               </div>
             </section>
           </div>
+          <div id="pane-control" hidden>
+            <section class="panel controlPanel">
+              <h2>远程操作</h2>
+              <div id="controlDevices"></div>
+              <div id="noPhones" class="controlEmpty" hidden>
+                <span>还没有配对的 Android 手机</span>
+                <button class="secondary" data-goto="connect">连接设备<i data-icon="arrow"></i></button>
+              </div>
+              <div class="ctrlCountdown" id="ctrlCountdown" hidden>
+                <span id="ctrlCountdownNote"></span><button id="ctrlCancel" class="secondary">取消关机</button>
+              </div>
+            </section>
+            <section class="panel controlPanel" id="loginPanel">
+              <h2>开机与解锁</h2>
+              <div class="controlDevice">
+                <i data-icon="pc"></i>
+                <div>登录组件<small id="addonStatus" role="status"></small></div>
+                <div class="controlActions">
+                  <button class="primary" data-task="install" hidden>安装组件</button>
+                  <button class="primary" data-task="update" hidden>更新组件</button>
+                  <button class="secondary" data-task="uninstall" hidden>卸载组件</button>
+                  <button class="secondary" id="retryEngine" hidden>重试</button>
+                </div>
+              </div>
+              <label id="wireChoice" for="loginNic" hidden>有线网卡<select id="loginNic"></select></label>
+              <div class="controlDevice">
+                <i data-icon="scan"></i>
+                <div>解锁配对<small id="pairState"></small></div>
+                <div class="controlActions">
+                  <button class="secondary" data-task="pair" disabled>配对手机</button>
+                  <button class="secondary" data-task="renew" hidden>重新配对</button>
+                </div>
+              </div>
+              <div class="controlDevice">
+                <i data-icon="unlock"></i>
+                <label for="allowLogin">允许指纹登录<small id="loginHint"></small></label>
+                <input id="allowLogin" type="checkbox" role="switch" aria-label="允许指纹登录" disabled />
+              </div>
+              <p id="loginError" role="alert" hidden></p>
+            </section>
+          </div>
           <div id="pane-app" hidden>
             <section class="panel">
               <h2>启动和托盘</h2>
@@ -355,19 +395,19 @@
               <div class="settingRow">
                 <div>
                   <b>退出 YaoLink</b>
-                  <p>关掉网页后程序仍在运行。右键托盘图标也能打开菜单。</p>
+                  <p>关闭网页后程序仍在托盘运行。退出主程序后，已安装的登录服务仍可用。</p>
                 </div>
                 <button id="quit">退出</button>
               </div>
             </section>
             <section class="panel about">
               <div class="line apart">
-                <h2>YaoLink · 3.1.5</h2>
+                <h2>YaoLink 3.2</h2>
                 <a href="/licenses.txt" target="_blank" rel="noopener"
                   >项目与第三方许可</a
                 >
               </div>
-              <p>局域网助手 · Windows x64</p>
+              <p>Windows x64 · 3.2.0.4 · 未签名</p>
             </section>
           </div>
         </div>

@@ -30,11 +30,29 @@ func (h *hub) tabs() ([]state, bool) {
 }
 func (h *hub) admin(w http.ResponseWriter, r *http.Request) {
 	var x struct {
-		IP, ID   string
-		Enabled  bool
-		Features *options
+		IP, ID, Action string
+		Enabled        bool
+		Features       *options
 	}
 	if !decode(w, r, &x) {
+		return
+	}
+	// No pairing material, passwords or private records enter this API.
+	if r.URL.Path == "/unlockStatus" {
+		out(w, platform.UnlockState())
+		return
+	}
+	if r.URL.Path == "/unlockAction" {
+		if !platform.ValidTask(x.Action, x.IP) {
+			bad(w, 400, "不支持此操作或网卡地址")
+			return
+		}
+		http.NewResponseController(w).SetWriteDeadline(time.Time{})
+		if err := platform.RequestLoginTask(x.Action, x.IP); err != nil {
+			bad(w, 409, err.Error())
+			return
+		}
+		out(w, true)
 		return
 	}
 	if r.URL.Path == "/startup" || r.URL.Path == "/startupToggle" {
@@ -135,13 +153,13 @@ func (h *hub) admin(w http.ResponseWriter, r *http.Request) {
 			bad(w, 409, err.Error())
 			return
 		}
-	case "/allowShutdown":
-		if e := h.powerGrant(x.ID, x.Enabled); e != nil {
+	case "/allowShutdown", "/allowSession":
+		if e := h.powerGrant(x.ID, x.Enabled, r.URL.Path == "/allowSession"); e != nil {
 			bad(w, 409, e.Error())
 			return
 		}
 	case "/cancelShutdown":
-		if x.ID != "" && x.ID == h.Power.ID {
+		if x.ID != "" && x.ID == h.Power.ID && h.Power.Action == "shutdown" {
 			h.cancelPowerLocked("电脑已取消关机")
 		}
 	case "/browserAtLogin":

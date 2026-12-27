@@ -79,6 +79,7 @@ func trayMenu(hwnd uintptr, trayConfig Tray) {
 	on, err := StartupState()
 	add(0, 1, "打开管理界面")
 	add(0, 2, "打开接收目录")
+	add(0, 6, "电脑控制")
 	add(0x800, 0, "")
 	var flag uintptr
 	if on {
@@ -115,6 +116,8 @@ func trayMenu(hwnd uintptr, trayConfig Tray) {
 		if e := SetStartup(!on); e != nil {
 			Alert("自启动设置失败：" + e.Error())
 		}
+	case 6:
+		go Open(trayConfig.HomeURL + "#control")
 	case 4, 5:
 		prompt := "退出 YaoLink？"
 		if id == 4 {

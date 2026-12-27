@@ -2,7 +2,8 @@ const paneInfo = {
   connect: ["连接设备", "选择电脑网卡，开启连接后用手机扫码配对。"],
   media: ["媒体设置", "为手机选择可用的播放功能和内容来源。"],
   transfer: ["文件互传", "选择 App 或 Web 连接，分别授权文件和剪贴板。"],
-  app: ["应用设置", "管理 Windows 登录启动和托盘行为。"],
+  control: ["电脑控制", "勾选手机可以执行的操作。开机与解锁需要单独配对。"],
+  app: ["应用设置", "设置开机自启动和托盘行为。"],
 };
 function switchPane(id) {
   if (!Object.hasOwn(paneInfo, id)) id = "connect";
@@ -14,6 +15,7 @@ function switchPane(id) {
   $("subhead").textContent = paneInfo[id][1];
   if (id === "transfer") transfer.refresh();
   if (id === "app") getStart();
+  if (id === "control") refreshAddon();
   window.scrollTo(0, 0);
 }
 for (const b of document.querySelectorAll("[data-panel],[data-goto]"))
@@ -27,6 +29,99 @@ window.addEventListener("hashchange", () => {
   checkPairAlert();
 });
 let confirmingStartup = false;
+let currentEngine = {}, openingAddon = false, readingAddon = false, readGeneration = 0;
+const loginButton = op => document.querySelector('[data-task="' + op + '"]');
+function showEngine(info) {
+  currentEngine = info;
+  const s = info.State, enabled = !!info.Enabled, absent = s === "absent";
+  const installed = s === "running" || s === "stopped", patch = installed && info.NeedsUpdate;
+  const ready = s === "running" && !patch;
+  const paired = installed && (enabled || info.Pairing === "paired");
+  const pending = installed && !paired && info.Pairing === "pending";
+  const legacy = installed && !paired && !pending && info.Pairing !== "unpaired";
+  const nic = $("loginNic"), choices = Array.isArray(info.Networks) ? info.Networks : [];
+  if (nic.dataset.items !== JSON.stringify(choices)) {
+    const prior = nic.value || data.ip;
+    nic.replaceChildren(...choices.map(n => new Option(n, n.split(" ")[0])));
+    if (choices.some(n => n.split(" ")[0] === prior)) nic.value = prior;
+    nic.dataset.items = JSON.stringify(choices);
+  }
+  $("wireChoice").hidden = choices.length < 2 || !(absent || (ready && (paired || pending)));
+  nic.disabled = openingAddon;
+  const state = { absent: "未安装", running: "已安装", stopped: "已停止",
+    changing: "正在更改", unavailable: "仅支持 Windows" }[s] || "无法读取组件状态";
+  $("addonStatus").textContent = patch ? "有可用更新" :
+      absent && !nic.value ? "安装前请连接家庭有线网络" : state;
+  $("retryEngine").hidden = s !== "unknown";
+  loginButton("install").hidden = !absent;
+  loginButton("update").hidden = !patch && s !== "stopped";
+  loginButton("update").textContent = patch ? "更新组件" : "启动组件";
+  loginButton("uninstall").hidden = !installed;
+  $("pairState").textContent = !installed ? (absent ? "请先安装组件" : "暂不可用") :
+    paired ? (!nic.value && ready ? "已配对 · 更换手机需连接有线网络" : "已配对") :
+    pending ? "请在手机上完成验证" : legacy ? "请确认原有配对" : "未配对";
+  const pair = loginButton("pair"), renew = loginButton("renew");
+  pair.hidden = paired;
+  pair.textContent = pending ? "继续配对" : legacy ? "确认配对" : "配对手机";
+  pair.className = ready ? "primary" : "secondary";
+  renew.hidden = !(paired || pending);
+  for (const b of $("loginPanel").querySelectorAll("[data-task]")) {
+    b.disabled = openingAddon || b.hidden || (b === pair && !ready) ||
+      (b === renew && !ready) || (["install", "renew"].includes(b.dataset.task) && !nic.value);
+  }
+  const toggle = $("allowLogin");
+  toggle.checked = installed && enabled;
+  toggle.disabled = openingAddon || !installed || (!enabled && (!paired || !ready));
+  $("loginHint").textContent = enabled && installed ? "关闭后会清除登录凭据，保留配对" :
+    !paired ? "配对后可启用" : "启用时需在本机验证 Windows 密码";
+}
+async function refreshAddon(force = false) {
+  if (openingAddon || stopped || (!force && (readingAddon || document.hidden || $("pane-control").hidden))) return;
+  const generation = ++readGeneration;
+  readingAddon = true;
+  try {
+    const info = await api("unlockStatus");
+    if (generation === readGeneration) showEngine(info);
+  } catch (_) {
+    if (generation === readGeneration) showEngine({State:"unknown"});
+  } finally {
+    if (generation === readGeneration) readingAddon = false;
+  }
+}
+async function runLoginAction(op) {
+  if (openingAddon || stopped) return;
+  const ip = op === "install" || op === "renew" ? $("loginNic").value : "";
+  if ((op === "install" || op === "renew") && !ip) return;
+  ++readGeneration; // Discard any in-flight read from before Windows confirmation.
+  openingAddon = true;
+  $("loginError").hidden = true;
+  showEngine(currentEngine);
+  try {
+    await api("unlockAction", {Action:op, IP:ip});
+  } catch (e) {
+    // Cancelling a native prompt simply restores the actual settings.
+    if (!(e.code && /^已取消/.test(e.message))) {
+      $("loginError").textContent = e.code ? e.message : "未收到操作结果，请确认组件状态。";
+      $("loginError").hidden = false;
+    }
+  } finally {
+    openingAddon = false;
+    await refreshAddon(true);
+  }
+}
+for (const button of $("loginPanel").querySelectorAll("[data-task]"))
+  button.onclick = () => {
+    if (!button.disabled && !button.hidden) runLoginAction(button.dataset.task);
+  };
+$("allowLogin").onchange = () => {
+  const enable = $("allowLogin").checked;
+  $("allowLogin").checked = !!currentEngine.Enabled;
+  if (!$("allowLogin").disabled) runLoginAction(enable ? "enable" : "disable");
+};
+$("retryEngine").onclick = () => refreshAddon(true);
+window.addEventListener("focus", () => refreshAddon());
+document.addEventListener("visibilitychange", () => refreshAddon());
+setInterval(refreshAddon, 5000);
 async function getStart() {
   if (confirmingStartup) return;
   try {
@@ -139,6 +234,56 @@ for (const id of ["autoLAN", "compat", "browserAtLogin"])
 let data = {},
   stopped = false,
   busy = false;
+function powerGrants(dev) {
+  const grants = document.createElement("div");
+  grants.className = "controlGrants";
+  for (const [key, field, title, prompt] of [
+    ["allowSession", "Session", "锁定与睡眠", "在验证后锁定电脑或让电脑睡眠？也允许在桌面已解锁时请求亮屏。"],
+    ["allowShutdown", "Power", "远程关机", "在验证后立即或 30 秒后关闭电脑？定时关机在手机离线后仍会执行。"],
+  ]) {
+    const box = document.createElement("label");
+    const check = document.createElement("input");
+    check.type = "checkbox";
+    check.checked = !!dev[field];
+    check.dataset.grant = field;
+    check.setAttribute("aria-label", (dev.Name || "Android 手机") + " " + dev.ID.slice(-4) + " " + title);
+    box.className = "allowPower";
+    check.onchange = () => {
+      if (check.checked && !confirm("允许「" + (dev.Name || "Android 手机") + "」" + prompt)) {
+        check.checked = false;
+        return;
+      }
+      check.disabled = true;
+      $("controlDevices").dataset.list = "";
+      update(key, { ID: dev.ID, Enabled: check.checked });
+    };
+    box.append(check, title);
+    grants.append(box);
+  }
+  return grants;
+}
+function controlRows(devices, shut) {
+  const target = $("controlDevices");
+  $("ctrlCountdown").hidden = shut.phase !== "waiting";
+  $("ctrlCountdownNote").textContent = (shut.device || "手机") + " 请求关机 · " + shut.left + " 秒";
+  $("ctrlCancel").onclick = () => update("cancelShutdown", {ID:shut.id});
+  const apps = devices.filter(d => d.App);
+  if (target.dataset.list === JSON.stringify(apps)) return;
+  target.dataset.list = JSON.stringify(apps);
+  target.replaceChildren();
+  $("noPhones").hidden = apps.length > 0;
+  for (const d of apps) {
+    const row = document.createElement("div"), title = document.createElement("div"),
+          sub = document.createElement("small"), logo = document.createElement("i");
+    row.className = "controlDevice";
+    logo.innerHTML = icon("phone");
+    title.textContent = d.Name || "Android 手机";
+    sub.textContent = (d.inactive ? "未连接" : "已连接") + " · " + d.ID.slice(-4).toUpperCase();
+    title.append(sub);
+    row.append(logo, title, powerGrants(d));
+    target.append(row);
+  }
+}
 function render(d) {
   const changed =
     data.ip !== d.ip || JSON.stringify(data.nets) !== JSON.stringify(d.nets);
@@ -218,17 +363,11 @@ function render(d) {
       : "请更换配对码";
   }
   const shut = d.shutdown || {};
-  $("cancelShutdown").hidden = shut.phase !== "waiting";
-  $("cancelShutdown").textContent = "取消关机 · " + shut.left + " 秒";
-  $("cancelShutdown").onclick = () => update("cancelShutdown", { ID: shut.id });
-  $("powerTip").textContent =
-    shut.phase === "waiting"
-      ? shut.device + " 请求关机"
-      : shut.note || "仅已信任的 App 可单独授权远程关机。";
   const devices = [
     ...d.devices,
     ...(d.offline || []).map((x) => ({ ...x, inactive: true })),
   ];
+  controlRows(devices,shut);
   $("number").textContent = devices.length + " 项";
   const ips = d.devices.map((item) => item.IP).filter(Boolean);
   $("sharedIP").hidden = new Set(ips).size === ips.length;
@@ -251,29 +390,6 @@ function render(d) {
         " · " +
         dev.ID.slice(-4).toUpperCase();
       info.append(detail);
-      if (dev.App) {
-        const box = document.createElement("label"),
-          check = document.createElement("input");
-        check.type = "checkbox";
-        check.checked = !!dev.Power;
-        box.className = "allowPower";
-        check.onchange = () => {
-          if (
-            check.checked &&
-            !confirm(
-              "允许 " +
-                dev.Name +
-                " 在验证后立即或 30 秒后关闭这台 Windows 电脑？请仅授权本人手机。",
-            )
-          ) {
-            check.checked = false;
-            return;
-          }
-          update("allowShutdown", { ID: dev.ID, Enabled: check.checked });
-        };
-        box.append(check, "允许远程关机");
-        info.append(box);
-      }
       row.append(info);
       const b = document.createElement("button");
       b.textContent = "移除";
@@ -285,7 +401,7 @@ function render(d) {
               channel.textContent +
               " · " +
               dev.ID.slice(-4).toUpperCase() +
-              " 及其权限？其他配对不受影响。",
+              " 及其权限？" + (dev.App ? "如需撤销指纹登录，请在「电脑控制」中单独关闭。" : ""),
           )
         )
           update("remove", { ID: dev.ID });
@@ -316,7 +432,7 @@ $("start").onclick = () => {
   if (
     !data.ip ||
     !data.auto ||
-    confirm("停止连接将同时关闭自动恢复，仍要继续？")
+    confirm("停止遥控和互传将关闭自动恢复。独立的登录服务不受影响。仍要继续？")
   )
     update("start", { IP: data.ip ? "" : $("nets").value });
 };
@@ -329,7 +445,7 @@ $("exp").onclick = async () => {
   }
 };
 $("quit").onclick = async () => {
-  if (!confirm("退出 YaoLink 并断开全部手机？未保存的暂存内容将被清除。"))
+  if (!confirm("退出 YaoLink 并断开遥控和互传？暂存内容将清除。独立安装的登录服务不受影响。"))
     return;
   stopped = true;
   try {

@@ -46,8 +46,13 @@ jobs:
           for f in tests/extension/*.cjs; do node "$f"; done
       - name: Build Windows x64
         run: |
-          mkdir -p dist
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -trimpath -ldflags="-s -w -H windowsgui" -o dist/YaoLink.exe ./cmd/yaolink
+          sudo apt-get update -qq
+          sudo apt-get install -y g++-mingw-w64-x86-64-posix
+          bash scripts/build-full.sh --windows-only
+          bash unlock/mobile/test/boot.sh
+          bash unlock/mobile/test/lan.sh
+          bash unlock/mobile/test/lan_adapter.sh
+          bash unlock/mobile/test/guards.sh
           cp LICENSE THIRD_PARTY.md ui/web/licenses.txt dist/
       - name: Prepare ZXing and check QR decoding
         run: |
@@ -56,6 +61,8 @@ jobs:
           curl -fsSL --retry 3 https://repo.maven.apache.org/maven2/com/google/zxing/core/3.5.3/core-3.5.3.jar -o "$ZXING"
           echo "8d8064c1636fdaef7189dd9055c7d59950a8940a12f2293956446ec3c109fd82  $ZXING" | sha256sum -c -
           bash tests/android/qr_batch.sh
+          bash tests/android/power_schedule.sh
+          bash unlock/mobile/test/qr.sh
       - name: Compile and verify Android with a disposable test key
         run: |
           set -euo pipefail
@@ -68,6 +75,7 @@ jobs:
           KS_PASS="$(openssl rand -hex 24)"
           export KS_PASS
           keytool -genkeypair -keystore "$KEYSTORE" -storepass:env KS_PASS -storetype PKCS12 -alias ci -keyalg RSA -keysize 2048 -validity 2 -dname 'CN=YaoLink CI'
+          bash unlock/mobile/test/quick.sh
           bash android/build.sh
           "$ANDROID_HOME/build-tools/35.0.0/zipalign" -c 4 "$APK_OUT"
       - name: Save unfinalized Windows build

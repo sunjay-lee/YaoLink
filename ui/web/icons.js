@@ -1,5 +1,7 @@
 const $ = (id) => document.getElementById(id);
 const shapes = {
+  power: "M12 2v9M6.5 5.5a9 9 0 1 0 11 0",
+  unlock: "M6 10h12a2 2 0 0 1 2 2v7a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-7a2 2 0 0 1 2-2ZM7 10V7a5 5 0 0 1 9.7-1.7M12 14v3",
   refresh: "M20 4v6h-6M20 10A8.5 8.5 0 1 0 20 15",
   scan: "M3 8V3h5m8 0h5v5m0 8v5h-5M8 21H3v-5M3 12h18",
   menu: "M3 6h18M3 12h18M3 18h18",
@@ -95,7 +97,7 @@ async function api(path, body = {}, token = "") {
     },
     body: JSON.stringify(body),
     signal: AbortSignal.timeout(
-      path === "startupToggle" ? 120000 : listRead ? 15500 : 9800,
+      path === "unlockAction" ? 420000 : path === "startupToggle" ? 120000 : listRead ? 15500 : 9800,
     ),
   });
   if (!r.ok)

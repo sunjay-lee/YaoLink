@@ -22,7 +22,7 @@ type network struct {
 	subnet   *net.IPNet
 }
 type device struct {
-	Power            bool
+	Power, Session   bool
 	App              bool
 	Name             string
 	IP, ID           string
@@ -89,6 +89,9 @@ type hub struct {
 	ExtDir, ExtError string
 	Power            shutdownJob
 	ShutdownPC       func() error
+	LockPC, SleepPC  func() error
+	DisplayPC        func() bool
+	DisplayAt        time.Time
 	Countdown        func(*hub, string)
 	AtLogin          bool
 	Advert           interface{ Shutdown() }
@@ -118,6 +121,9 @@ type hub struct {
 func newHub() *hub {
 	return &hub{
 		ShutdownPC: platform.ShutdownPC,
+		LockPC:     platform.LockPC,
+		SleepPC:    platform.SleepPC,
+		DisplayPC:  platform.DisplayPC,
 		Countdown:  countdownWindow,
 		Options:    defaults(),
 		Shelves:    map[string]*shelf{},

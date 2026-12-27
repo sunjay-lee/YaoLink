@@ -1,6 +1,24 @@
 # 构建与发布
 
-## Windows x64
+## 完整版 3.2.0
+
+在 Linux 或 WSL x64 下使用 Go 1.27.5、JDK 21、GNU C++、MinGW-w64 x64 POSIX、binutils、Python 3.11+。保留 go.work 和两份 vendor。下文说明 Android 签名环境变量。完整包不含开发者私钥。
+
+```sh
+python3 scripts/preflight.py
+bash scripts/build-full.sh --windows-only
+# 或一次构建两端，需预先给出 ANDROID_HOME、ZXING、KEYSTORE 和 KS_PASS
+bash scripts/build-full.sh
+python3 scripts/package_release.py dist/YaoLink.exe dist/YaoLink.apk dist/release
+```
+
+脚本先单独构建登录服务、原生 DLL、自检程序，最后以 yaolink_bundle 标签嵌入桌面主程序。桌面开发构建默认不含三个文件。发布工具会拒绝缺失或不匹配的服务。请不要用其他工具链产出的不同散列覆盖已有登录服务。扩展沿用 3.1.5。构建只使用调用者提供的签名材料。
+
+在根目录运行 `python3 tests/ui/control_settings.py` 验证模拟管理界面。用 `bash unlock/mobile/test/quick.sh`、`bash unlock/mobile/test/lan.sh`、`bash unlock/mobile/test/lan_adapter.sh`、`bash unlock/mobile/test/boot.sh` 和 `bash unlock/mobile/test/guards.sh` 核对解锁约束。不要与使用同一回环端口的服务测试并行。
+
+运行 `bash tests/android/power_schedule.sh` 验证新版关机请求。运行 `YAOLINK_TIMER_REAL=1 go test -race -count=1 -run TestScheduledShutdownWallClock -v ./internal/desktop` 使用真实时钟和模拟系统回调验证断连计时与撤销。
+
+## Windows x64 普通开发构建
 
 仓库根目录是 Go 模块。使用 Go 1.27.5 和仓库中的 `vendor` 即可离线构建。以下命令以仓库根目录为工作目录。
 
@@ -35,11 +53,11 @@ bash android/build.sh
 unset KS_PASS
 ```
 
-产物默认写入 android/YaoLink.apk。发布前应将正式签名密钥放到你控制的密钥管理或离线备份中，并保留恢复流程。3.1.5 测试 APK 沿用了 3.1.4 的签名证书，不附私钥。维护签名库及口令时必须单独保管并验证恢复流程。独立分发的分支请使用自己管理的签名和包名。更换签名无法直接覆盖同包名安装，卸载后需重新配对。也可用不同应用 ID 并行安装，注意清单中 Activity 类名与 Java 包的关系。
+产物默认写入 android/YaoLink.apk。发布前应将正式签名密钥放到你控制的密钥管理或离线备份中，并保留恢复流程。完整 App 保留 3.1.5 的应用 ID `cn.yaolink.lan`，版本号 30215。旧 Beta 使用 `cn.yaolink.unlock.preview2`，两种 ID 不共享应用数据或密钥。迁移见[安装说明](../START.txt)。维护签名库及口令时必须单独保管并验证恢复流程。独立分发的分支请使用自己管理的签名和包名。更换签名无法直接覆盖同包名安装，卸载后需重新配对。也可用不同应用 ID 并行安装，注意清单中 Activity 类名与 Java 包的关系。
 
 ## 回归
 
-本次自动化覆盖范围和真实网页操作的边界见[测试记录](TEST-3.1.5.md)。账号变更用例只对隔离数据执行。
+本次自动化覆盖范围和真实网页操作的边界见[测试记录](TEST-3.2.0.md)。账号变更用例只对隔离数据执行。
 
 ```bash
 for f in tests/extension/*.cjs; do node "$f" || exit 1; done
@@ -83,7 +101,7 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
 
 1. 从干净检出构建，在本机暂存所有计划修改后运行 `python3 scripts/preflight.py`。检查 `git status --short --ignored` 和 `git diff --cached --stat`。不要把个人测试报告、真实请求日志或签名文件放入仓库。新增资源须同时修改嵌入清单和测试，先检查 `go list -f '{{.EmbedFiles}}' ./ui`。
 2. 维护者使用自己控制的签名存储。主签名库、离线加密备份和口令分开保管。轮换计算机或发布人员前，用隔离的备份恢复副本签署一次测试构建，核对签名指纹后销毁测试副本。密钥丢失后不要直接用另一密钥发布同包名覆盖包。
-3. 完成构建和测试后，使用 `python3 scripts/package_release.py dist/YaoLink.exe android/YaoLink.apk dist/release` 生成 Windows 包、独立 EXE、APK、扩展、许可和校验表。该脚本只复制明确列出的附件。不要把开发目录或 dist 整体公开。
+3. 完成构建和测试后，使用 `python3 scripts/package_release.py dist/YaoLink.exe dist/YaoLink.apk dist/release` 生成包含 EXE、APK、扩展、许可和校验表的合并包与独立 APK。该脚本只复制明确列出的附件。不要把开发目录或 dist 整体公开。
 4. 按版本名在同一提交创建标签。发布后核对标签、提交 ID、下载文件名、文件大小及 SHA-256，并从 Release 重新核对签名。不要用测试签名的 APK 覆盖已有正式附件。
 
 ## 发布清单
@@ -100,6 +118,7 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
 在工程根目录执行。需要 Python、Playwright 和 Chromium，以及按上文构建的 APK。若使用外部 Chromium，可设 CHROMIUM 为其绝对路径。脚本使用离线演示数据和临时浏览器环境，按选择器操作当前发布页面。请勿以真实配对二维码、下载凭据或个人播放记录替换样例。
 
     export YAOLINK_PREVIEW="$(mktemp -d)"
+    python tests/ui/app_ui.py android/YaoLink.apk
     python tests/ui/refresh_ui.py android/YaoLink.apk
     python tests/ui/batch_ui.py android/YaoLink.apk
     python tests/ui/quiet_ui.py android/YaoLink.apk
@@ -108,4 +127,4 @@ CI 中的 Android 签名只用于该次验证，签名库与测试 APK 在任务
     python tests/ui/queue_ui.py android/YaoLink.apk
     python tests/ui/readme_art.py
 
-最后一步从暂存目录选取界面截图，并用网页排版生成封面。它仅覆盖 docs/images 中对应的 13 个 PNG。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。
+最后一步从暂存目录选取界面截图，并用网页排版生成封面。它只更新 docs/images 中列出的演示图和封面。提交前检查 README 中的图像和相对链接。截图不编入 EXE 或 APK。

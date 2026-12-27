@@ -128,12 +128,27 @@ final class SecureLink {
   }
 
   HttpsURLConnection connect(String path, boolean get) throws Exception {
-    if (!path.matches(
+    return open(path, get, null);
+  }
+
+  // A caller may use only the verified Wi-Fi for this one dedicated verb.
+  // Keep Android classes out of this transport so the JVM can test it.
+  interface Direct {
+    URLConnection open(URL url) throws IOException;
+  }
+
+  HttpsURLConnection display(Direct route) throws Exception {
+    if (route == null) throw new IOException("缺少配对网络");
+    return open("power/display", false, route);
+  }
+
+  private HttpsURLConnection open(String path, boolean get, Direct route) throws Exception {
+    if (route == null && !path.matches(
         "(enroll|state|leave|cmd|power/(prepare|beat|confirm|cancel)|fetch/[a-f0-9]{48}|link/(chunk|offset|list|get|url|send|delete)([?][a-zA-Z0-9=&%_-]*)?)"))
       throw new IOException("无效的请求");
-    HttpsURLConnection c =
-        (HttpsURLConnection)
-            new URL("https://" + host + ":39822/" + path).openConnection(Proxy.NO_PROXY);
+    URL url = new URL("https://" + host + ":39822/" + path);
+    HttpsURLConnection c = (HttpsURLConnection)
+        (route == null ? url.openConnection(Proxy.NO_PROXY) : route.open(url));
     c.setSSLSocketFactory(sockets);
     c.setInstanceFollowRedirects(false);
     c.setUseCaches(false);

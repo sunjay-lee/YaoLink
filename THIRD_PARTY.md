@@ -7,3 +7,7 @@
 - 工程自有代码与文档采用 [MITNC-1.0](LICENSE)，源自 [The Shop 冻结版](https://github.com/the-shop/mitnc/blob/v1.1/versions/MITNC-1.0/LICENSE)，仅替换版权行。此条款不改变独立第三方代码、站点内容或商标的许可。
 - backoff、zeroconf、go-qrcode 保留 MIT 许可。miekg/dns、Go 和 x/mod、x/net、x/sync、x/sys、x/tools 保留各自的 BSD 三条款声明。ui/web/licenses.txt 汇总适用许可和 miekg/dns 额外版权说明。
 - Android APK 内的 assets/LICENSE 为项目许可，assets/ZXing-LICENSE.txt 为 ZXing 的独立许可。独立扩展附 LICENSE。测试中用到的 Conscrypt、Playwright、JDK、Android SDK 和构建工具不随正式二进制文件分发。
+
+## 可选登录组件
+
+登录服务的 Go 依赖见 unlock/win/go.mod 和 unlock/win/vendor/modules.txt。Windows 原生组件使用 MinGW-w64 工具链。完整包在 NOTICES 目录随附 Go、x/sys、go-qrcode、ZXing、MinGW-w64、GCC 运行库及相关许可文本，源码中的原文位于 unlock/NOTICES。只分发 EXE 时也需附带适用声明。

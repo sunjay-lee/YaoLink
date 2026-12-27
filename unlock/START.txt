@@ -1,0 +1,5 @@
+本目录为 YaoLink 3.2.0 可选登录组件的源码。
+
+安装和停用请看仓库根目录 START.txt，日常操作请看 docs/USAGE.md。
+启用前请阅读 SECURITY.md 和 PRIVACY.md。当前验证范围见 docs/TEST-3.2.0.md。
+使用完整 YaoLink 主程序的「电脑控制」管理组件，无需另装一个手机应用或手工注册 DLL。

@@ -91,7 +91,7 @@ def page_for(app=False, desktop=False):
               </svg>"""
             return route.fulfill(body=thumb, content_type="image/svg+xml")
         if name not in ("phone.html","admin.html","admin.js","icons.js","link.js",
-                        "phone.js","native.js","ui.css","logo.svg"):
+                        "phone.js","native.js","ui.css","controls.css","logo.svg"):
             return route.abort()
         data = apk.read("assets/" + name) if app else (web / name).read_bytes()
         route.fulfill(body=data, content_type=mimetypes.guess_type(name)[0])

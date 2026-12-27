@@ -487,8 +487,8 @@ func (h *hub) mobileState(w http.ResponseWriter, t string) {
 		}
 	}
 	var shutdown any
-	if d := h.Devices[t]; d.App && d.Power {
-		shutdown = h.powerInfo(d.ID)
+	if d := h.Devices[t]; d.App && (d.Power || d.Session) {
+		shutdown = h.appPowerInfo(d)
 	}
 	out(w, map[string]any{"shutdown": shutdown, "standby": idle, "self": h.Devices[t], "tabs": live, "online": online, "features": h.Options, "moving": busy})
 }
